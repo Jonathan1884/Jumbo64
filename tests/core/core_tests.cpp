@@ -180,6 +180,26 @@ int main() {
     tlb_validation.write(10, 0x00800077u); // Both G bits allow any ASID
     assert(tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
 
+    // Compatibility-segment permissions and direct-mapped cache attributes.
+    tlb_validation.reset();
+    tlb_validation.write(12, 1ull << 3); // User mode
+    assert(tlb_validation.translate(0x80000000u, CpuRegisters::Access::Read).status ==
+           CpuRegisters::Translation::AddressError);
+    assert(tlb_validation.translate(0xA0000000u, CpuRegisters::Access::Read).status ==
+           CpuRegisters::Translation::AddressError);
+    tlb_validation.write(12, 2ull << 3); // Supervisor mode
+    assert(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
+           CpuRegisters::Translation::Miss); // KSEG2 is supervisor-accessible via TLB
+    assert(tlb_validation.translate(0xE0000000u, CpuRegisters::Access::Read).status ==
+           CpuRegisters::Translation::AddressError);
+    tlb_validation.write(12, 0); // Kernel mode
+    const auto cached_kseg0 = tlb_validation.translate(0x80001234u, CpuRegisters::Access::Read);
+    const auto uncached_kseg1 = tlb_validation.translate(0xA0001234u, CpuRegisters::Access::Read);
+    assert(cached_kseg0.status == CpuRegisters::Translation::Success &&
+           cached_kseg0.physical_address == 0x1234u && cached_kseg0.cacheable);
+    assert(uncached_kseg1.status == CpuRegisters::Translation::Success &&
+           uncached_kseg1.physical_address == 0x1234u && !uncached_kseg1.cacheable);
+
     // CP0 setup and TLB translation: VA 0x00400000 -> PA 0x00003000.
     cpu.reset();
     cpu.set_reg(1, 0x00400000u); // EntryHi
