@@ -179,6 +179,10 @@ bool Cpu::step() {
     current_instruction_pc_ = instruction_pc;
     current_delay_slot_ = next_is_delay_slot_;
     next_is_delay_slot_ = false;
+    if ((instruction_pc & 3u) != 0) {
+        raise(Exception::AddressErrorFetch, instruction_pc);
+        return false;
+    }
     if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
         raise(Exception::Interrupt);
         return false;
