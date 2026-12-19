@@ -6,8 +6,6 @@
 
 namespace jumbo64::emulation {
 namespace {
-constexpr std::uint32_t StatusXbusDmem = 1u << 0;
-constexpr std::uint32_t StatusFreeze = 1u << 1;
 }
 
 DisplayProcessor::DisplayProcessor(SystemBus& bus, DmemRead dmem_read,
@@ -85,7 +83,7 @@ void DisplayProcessor::write_register(std::uint8_t index, std::uint32_t value) {
 }
 
 std::uint64_t DisplayProcessor::read_command(std::uint32_t address) const {
-    if (registers_[3] & StatusXbusDmem) {
+    if (registers_[3] & (1u << 0)) {
         if (!dmem_read_) return 0;
         const auto a = static_cast<std::uint16_t>(address & 0x0FF8u);
         std::uint64_t value = 0;
@@ -97,7 +95,7 @@ std::uint64_t DisplayProcessor::read_command(std::uint32_t address) const {
 }
 
 void DisplayProcessor::process_commands() {
-    if (registers_[3] & StatusFreeze) return; // FREEZE
+    if (registers_[3] & (1u << 1)) return; // FREEZE
     const auto end = registers_[1];
     std::uint32_t safety = 0;
     while (current_ < end && safety++ < 1'000'000u) {
