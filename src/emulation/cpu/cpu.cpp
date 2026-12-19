@@ -69,7 +69,7 @@ std::uint32_t Cpu::physical_address(std::uint32_t address) noexcept {
 
 void Cpu::raise(Exception exception, std::uint32_t bad_address) noexcept {
     exception_ = exception;
-    fault_pc_ = pc_;
+    fault_pc_ = current_instruction_pc_;
     bad_vaddr_ = bad_address;
     halted_ = true;
 }
@@ -127,6 +127,7 @@ bool Cpu::step() {
         return false;
 
     const auto instruction_pc = pc_;
+    current_instruction_pc_ = instruction_pc;
     const auto instruction = bus_.read32(physical_address(instruction_pc));
     pc_ = next_pc_;
     next_pc_ += 4u;
@@ -160,7 +161,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
         case 0x07: set_reg(rd, sign_extend32(static_cast<std::uint32_t>(
                       std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)) >> (lhs & 31u)))); break; // SRAV
         case 0x08: next_pc_ = static_cast<std::uint32_t>(lhs); break; // JR
-        case 0x09: set_reg(rd, static_cast<std::uint64_t>(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
+        case 0x09: set_reg(rd, sign_extend32(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
         case 0x0D: raise(Exception::ReservedInstruction); break; // BREAK (exception plumbing pending)
         case 0x20: case 0x22: { // ADD / SUB with overflow
             const auto a = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
@@ -198,7 +199,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
         next_pc_ = ((instruction_pc + 4u) & 0xF0000000u) | ((instruction & 0x03FFFFFFu) << 2);
         break;
     case 0x03: // JAL
-        set_reg(31, static_cast<std::uint64_t>(instruction_pc + 8u));
+        set_reg(31, sign_extend32(instruction_pc + 8u));
         next_pc_ = ((instruction_pc + 4u) & 0xF0000000u) | ((instruction & 0x03FFFFFFu) << 2);
         break;
     case 0x04: if (lhs == rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break;
@@ -224,8 +225,14 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
     case 0x0D: set_reg(rt, lhs | immediate); break;
     case 0x0E: set_reg(rt, lhs ^ immediate); break;
     case 0x0F: set_reg(rt, sign_extend32(static_cast<std::uint32_t>(immediate) << 16)); break;
-    case 0x14: if (lhs == rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break; // BEQL
-    case 0x15: if (lhs != rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break; // BNEL
+    case 0x14: // BEQL: annul the delay slot when not taken
+        if (lhs == rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
+        else { pc_ = next_pc_; next_pc_ += 4u; }
+        break;
+    case 0x15: // BNEL
+        if (lhs != rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
+        else { pc_ = next_pc_; next_pc_ += 4u; }
+        break;
     case 0x19: set_reg(rt, lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm))); break; // DADDIU
     case 0x20: { std::uint64_t v{}; if (load(effective, 1, v, true)) set_reg(rt, v); break; }
     case 0x21: { std::uint64_t v{}; if (load(effective, 2, v, true)) set_reg(rt, v); break; }
