@@ -355,6 +355,14 @@ int main() {
     cpu.caches().operate(0x10u, 0x0000A000u);
     CHECK(cpu.caches().fetch32(0x0000A000u) == 0xA1B2C3D4u);
 
+    // Hit invalidate/fill must discard a stale I-cache line and fetch fresh data.
+    cpu.caches().reset();
+    bus.write32(0x0000B000u, 0x01020304u);
+    CHECK(cpu.caches().fetch32(0x0000B000u) == 0x01020304u);
+    bus.write32(0x0000B000u, 0xAABBCCDDu);
+    cpu.caches().operate(0x14u, 0x0000B000u);
+    CHECK(cpu.caches().fetch32(0x0000B000u) == 0xAABBCCDDu);
+
     emulator.shutdown();
     CHECK(!emulator.is_initialized());
 
