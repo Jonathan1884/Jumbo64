@@ -41,8 +41,9 @@ std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
 void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     if (index >= cp0_.size()) return;
     switch (index) {
-    case 0: case 1: case 8: case 15: case 16: case 17: case 18: case 19:
+    case 1: case 8: case 15: case 16: case 17: case 18: case 19:
         return;
+    case 0: cp0_[0] = value & 0x1Full; break;
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
     case 9: // Count
         cp0_[9] = static_cast<std::uint32_t>(value);
@@ -62,7 +63,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
         break;
     case 14: cp0_[14] = value; break;
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
-    case 2: case 3: cp0_[index] = value & EntryLoPfnMask | (value & 7ull); break;
+    case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 7ull); break;
     case 4: cp0_[4] = value; break;
     case 7: cp0_[7] = value; break;
     default: cp0_[index] = value; break;
@@ -158,7 +159,7 @@ void CpuRegisters::tlb_probe() noexcept {
         const auto vpn_mask = ~mask;
         if ((cp0_[10] & vpn_mask) == (entry.entry_hi & vpn_mask) &&
             ((cp0_[10] & 0xFFull) == (entry.entry_hi & 0xFFull) ||
-             (entry.entry_lo0 & EntryLoGlobal) != 0)) {
+             ((entry.entry_lo0 & EntryLoGlobal) != 0 && (entry.entry_lo1 & EntryLoGlobal) != 0))) {
             cp0_[0] = i;
             break;
         }
