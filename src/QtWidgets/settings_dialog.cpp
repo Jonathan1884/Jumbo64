@@ -12,6 +12,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -492,6 +493,96 @@ private:
         QObject::connect(source, &QComboBox::currentTextChanged, &dialog, filter_inputs);
         filter_inputs(source->currentText());
         root->addWidget(list, 1);
+        auto* levelTimer = new QTimer(&dialog);
+        levelTimer->setInterval(16);
+        QObject::connect(levelTimer, &QTimer::timeout, &dialog, [=] {
+            QHash<QString, double> levels;
+#ifdef Q_OS_WIN
+            for (DWORD padIndex = 0; padIndex < XUSER_MAX_COUNT; ++padIndex) {
+                XINPUT_STATE state{};
+                if (XInputGetState(padIndex, &state) != ERROR_SUCCESS) continue;
+                const auto& gamepad = state.Gamepad;
+                const WORD buttons = gamepad.wButtons;
+                const auto setDigital = [&](const QString& name, WORD mask) {
+                    if (buttons & mask) levels[name] = 1.0;
+                };
+                setDigital("A", XINPUT_GAMEPAD_A); setDigital("B", XINPUT_GAMEPAD_B);
+                setDigital("X", XINPUT_GAMEPAD_X); setDigital("Y", XINPUT_GAMEPAD_Y);
+                setDigital("Start", XINPUT_GAMEPAD_START); setDigital("Z", XINPUT_GAMEPAD_BACK);
+                setDigital("L", XINPUT_GAMEPAD_LEFT_SHOULDER);
+                setDigital("R", XINPUT_GAMEPAD_RIGHT_SHOULDER);
+                setDigital("D-pad Up", XINPUT_GAMEPAD_DPAD_UP);
+                setDigital("D-pad Down", XINPUT_GAMEPAD_DPAD_DOWN);
+                setDigital("D-pad Left", XINPUT_GAMEPAD_DPAD_LEFT);
+                setDigital("D-pad Right", XINPUT_GAMEPAD_DPAD_RIGHT);
+                const double lx = gamepad.sThumbLX / 32767.0;
+                const double ly = gamepad.sThumbLY / 32767.0;
+                const double rx = gamepad.sThumbRX / 32767.0;
+                const double ry = gamepad.sThumbRY / 32767.0;
+                levels["Left Stick X+"] = std::max(levels.value("Left Stick X+"), std::max(0.0, lx));
+                levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
+                levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
+                levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
+                levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
+                levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
+                levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
+                levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
+                levels["Left Trigger"] = std::max(levels.value("Left Trigger"), gamepad.bLeftTrigger / 255.0);
+                levels["Right Trigger"] = std::max(levels.value("Right Trigger"), gamepad.bRightTrigger / 255.0);
+            }
+#endif
+#ifdef JUMBO64_HAS_SDL3
+            if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+                SDL_PumpEvents();
+                int padCount = 0;
+                SDL_JoystickID* padIds = SDL_GetGamepads(&padCount);
+                for (int padIndex = 0; padIds && padIndex < padCount; ++padIndex) {
+                    SDL_Gamepad* pad = SDL_OpenGamepad(padIds[padIndex]);
+                    if (!pad) continue;
+                    const auto setButton = [&](const QString& name, SDL_GamepadButton button) {
+                        if (SDL_GetGamepadButton(pad, button)) levels[name] = 1.0;
+                    };
+                    setButton("A", SDL_GAMEPAD_BUTTON_SOUTH);
+                    setButton("B", SDL_GAMEPAD_BUTTON_EAST);
+                    setButton("X", SDL_GAMEPAD_BUTTON_WEST);
+                    setButton("Y", SDL_GAMEPAD_BUTTON_NORTH);
+                    setButton("Start", SDL_GAMEPAD_BUTTON_START);
+                    setButton("L", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+                    setButton("R", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+                    setButton("D-pad Up", SDL_GAMEPAD_BUTTON_DPAD_UP);
+                    setButton("D-pad Down", SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+                    setButton("D-pad Left", SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+                    setButton("D-pad Right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+                    const auto axis = [&](SDL_GamepadAxis id) { return SDL_GetGamepadAxis(pad, id) / 32767.0; };
+                    const double lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
+                    const double ly = -axis(SDL_GAMEPAD_AXIS_LEFTY);
+                    const double rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
+                    const double ry = -axis(SDL_GAMEPAD_AXIS_RIGHTY);
+                    levels["Left Stick X+"] = std::max(levels.value("Left Stick X+"), std::max(0.0, lx));
+                    levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
+                    levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
+                    levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
+                    levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
+                    levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
+                    levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
+                    levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
+                    levels["Left Trigger"] = std::max(levels.value("Left Trigger"), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+                    levels["Right Trigger"] = std::max(levels.value("Right Trigger"), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+                    SDL_CloseGamepad(pad);
+                }
+                SDL_free(padIds);
+            }
+#endif
+            for (int row = 0; row < list->topLevelItemCount(); ++row) {
+                auto* item = list->topLevelItem(row);
+                auto* bar = qobject_cast<QProgressBar*>(list->itemWidget(item, 1));
+                if (!bar) continue;
+                const double level = std::clamp(levels.value(item->text(0), 0.0), 0.0, 1.0);
+                bar->setValue(static_cast<int>(std::lround(level * 100.0)));
+                bar->setFormat(QString::number(level, 'f', 2));
+            }
+        });
+        levelTimer->start();
         auto* expression = new QLineEdit(text(), &dialog);
         expression->setPlaceholderText(tr("A OR B AND ..."));
         root->addWidget(expression);
