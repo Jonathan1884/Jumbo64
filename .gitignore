@@ -1,4 +1,5 @@
 /build/
+/out/
 /cmake-build-*/
 /CMakeFiles/
 /CMakeCache.txt
