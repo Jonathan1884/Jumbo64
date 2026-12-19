@@ -1,6 +1,7 @@
 #pragma once
 
 #include "64DD/64dd.hpp"
+#include "cartridge.hpp"
 #include "cpu/cpu.hpp"
 #include "memory/memory_map.hpp"
 #include "reality/mi.hpp"
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace jumbo64::emulation {
 
@@ -22,6 +24,14 @@ public:
 
     void power_on();
     void reset();
+    void load_cartridge(std::vector<std::uint8_t> image);
+    void eject_cartridge() noexcept;
+    [[nodiscard]] bool cartridge_loaded() const noexcept { return cartridge_->loaded(); }
+    [[nodiscard]] Cartridge& cartridge() noexcept { return *cartridge_; }
+    [[nodiscard]] const Cartridge& cartridge() const noexcept { return *cartridge_; }
+    // Experimental HLE entry: skips the PIF/CIC IPL3 stage and places the
+    // cartridge's second-stage boot code at its conventional RDRAM address.
+    void boot_cartridge_hle();
 
     [[nodiscard]] SystemBus& bus() noexcept { return bus_; }
     [[nodiscard]] const SystemBus& bus() const noexcept { return bus_; }
@@ -42,6 +52,7 @@ public:
 
 private:
     std::shared_ptr<Ram> rdram_;
+    std::shared_ptr<Cartridge> cartridge_;
     std::shared_ptr<DiskDrive64> disk_drive_;
     std::shared_ptr<MipsInterface> mi_;
     std::shared_ptr<SignalProcessor> sp_;
