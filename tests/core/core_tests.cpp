@@ -245,6 +245,24 @@ int main() {
     for (int i = 0; i < 3; ++i) CHECK(cpu.step());
     CHECK(cpu.reg(1) == 0u && cpu.caches().read32(0x00008000u) == 0xAABBCCDDu);
 
+    // Writes from another bus master (e.g. SP DMA) invalidate LL reservations.
+    cpu.reset();
+    bus.write32(0x00008000u, 0x11223344u);
+    cpu.set_reg(2, 0xFFFFFFFF80008000ull);
+    const std::uint32_t external_write_program[] = {
+        0xC0410000u, // LL r1, 0(r2)
+        0xE0410000u  // SC r1, 0(r2)
+    };
+    for (std::size_t i = 0; i < std::size(external_write_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), external_write_program[i]);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step());
+    cpu.set_reg(1, 0xCAFEBABEu);
+    bus.write32(0x00008000u, 0x55667788u); // External DMA/bus-master write.
+    CHECK(cpu.step());
+    CHECK(cpu.reg(1) == 0u);
+    CHECK(bus.read32(0x00008000u) == 0x55667788u);
+
     // Trap instructions raise the architectural Trap exception (ExcCode 13).
     cpu.reset();
     cpu.set_reg(1, 7);
