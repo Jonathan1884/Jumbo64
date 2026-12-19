@@ -28,7 +28,8 @@ add_library(jumbo64_core
     src/emulation/cpu/cpu_recompiler_generic.cpp
     src/emulation/cpu/cpu_registers.cpp
     src/emulation/emulator.cpp
-    src/emulation/n64.cpp\n    src/emulation/reality/mi.cpp
+    src/emulation/n64.cpp
+    src/emulation/reality/mi.cpp
     src/emulation/memory/memory_map.cpp
     src/emulation/memory/ram.cpp
     src/emulation/memory/system_bus.cpp
