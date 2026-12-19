@@ -293,7 +293,6 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
 
     auto* main = new QTreeWidgetItem(navigation_, {tr("Main")});
     auto* emulation = new QTreeWidgetItem(navigation_, {tr("Emulation")});
-    auto* cpu = new QTreeWidgetItem(emulation, {tr("CPU")});
     auto* graphics = new QTreeWidgetItem(navigation_, {tr("Graphics")});
     auto* controllers = new QTreeWidgetItem(navigation_, {tr("Controllers")});
     auto* interface = new QTreeWidgetItem(navigation_, {tr("Interface")});
@@ -333,10 +332,8 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     emulationTabs->addTab(advancedPage, tr("Advanced"));
     layout->addWidget(emulationTabs);
     add_note(layout, tr("100% is the standard hardware value. Memory scaling and VBI changes are stored as preferences; the core does not yet resize hardware memory or alter its video interrupt clock."));
-    layout->addStretch();
-    add_page("Emulation", tr("Emulation"), emulationPage, emulation);
-
-    auto* cpuPage = page_with_layout(layout);
+    auto* cpuPage = new QWidget(emulationTabs);
+    auto* cpuPageLayout = new QVBoxLayout(cpuPage);
     auto* cpuTabs = new QTabWidget(cpuPage);
     auto* cpuGeneral = new QWidget(cpuTabs);
     auto* cpuForm = new QFormLayout(cpuGeneral);
@@ -356,8 +353,11 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     add_note(cpuAdvancedLayout, tr("The interpreter is currently the only implemented execution engine. Cached Interpreter and JIT Recompiler are selectable targets; native code generation is not implemented yet."));
     cpuAdvancedLayout->addStretch();
     cpuTabs->addTab(cpuAdvanced, tr("Advanced"));
-    layout->addWidget(cpuTabs);
-    add_page("CPU", tr("CPU"), cpuPage, cpu);
+    cpuPageLayout->addWidget(cpuTabs);
+    emulationTabs->addTab(cpuPage, tr("CPU"));
+    layout->addStretch();
+    add_page("Emulation", tr("Emulation"), emulationPage, emulation);
+
 
     auto* graphicsPage = page_with_layout(layout);
     auto* graphicsTabs = new QTabWidget(graphicsPage);
@@ -519,19 +519,24 @@ void SettingsDialog::add_page(const QString& key, const QString&, QWidget* page,
 }
 
 void SettingsDialog::select_page(const QString& key) {
-    QString target = key;
-    if (key == QStringLiteral("N64") || key == QStringLiteral("Advanced")) target = QStringLiteral("Emulation");
-    if (key == QStringLiteral("N64") || key == QStringLiteral("Advanced")) {
-        if (auto* tabs = findChild<QTabWidget*>()) tabs->setCurrentIndex(key == QStringLiteral("Advanced") ? 1 : 0);
-    }
+    const bool emulationChild = key == QStringLiteral("N64") ||
+                                key == QStringLiteral("Advanced") ||
+                                key == QStringLiteral("CPU");
+    const QString target = emulationChild ? QStringLiteral("Emulation") : key;
     for (int i = 0; i < navigation_->topLevelItemCount(); ++i) {
         auto* top = navigation_->topLevelItem(i);
-        if (top->text(0) == target) { navigation_->setCurrentItem(top); return; }
-    }
-    if (target == QStringLiteral("CPU")) {
-        auto* emulation = navigation_->topLevelItem(1);
-        if (emulation && emulation->childCount()) {
-            navigation_->setCurrentItem(emulation->child(0));
+        if (top->text(0) == target) {
+            navigation_->setCurrentItem(top);
+            if (emulationChild) {
+                const int pageIndex = top->data(0, Qt::UserRole).toInt();
+                if (pageIndex >= 0 && pageIndex < pages_->count()) {
+                    if (auto* tabs = pages_->widget(pageIndex)->findChild<QTabWidget*>()) {
+                        const int tab = key == QStringLiteral("Advanced") ? 1 :
+                                        key == QStringLiteral("CPU") ? 2 : 0;
+                        tabs->setCurrentIndex(tab);
+                    }
+                }
+            }
             return;
         }
     }
