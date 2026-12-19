@@ -310,7 +310,6 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
     case 0x24: { std::uint64_t v{}; if (load(effective, 1, v, false)) set_reg(rt, v); break; }
     case 0x25: { std::uint64_t v{}; if (load(effective, 2, v, false)) set_reg(rt, v); break; }
     case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
-    case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
     case 0x2F: break; // CACHE: cache operation is modelled as a timing-neutral hint until cache hardware exists
     case 0x33: break; // PREF: prefetch hint; no architectural register result
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
