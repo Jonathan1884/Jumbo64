@@ -98,6 +98,103 @@ int main() {
     CHECK((bus.read32(0x04040010u) & 1u) != 0); // Single-step reasserts HALT.
 
 
+    // RSP vector multiply/accumulate and compare/clip behavior.
+    Rsp vector_rsp;
+    vector_rsp.reset();
+    const auto encode_vector = [](std::uint8_t fn, std::uint8_t e = 0,
+                                  std::uint8_t vt = 2, std::uint8_t vs = 1,
+                                  std::uint8_t vd = 3) {
+        return (0x12u << 26) | (1u << 25) | (static_cast<std::uint32_t>(e) << 21) |
+               (static_cast<std::uint32_t>(vt) << 16) |
+               (static_cast<std::uint32_t>(vs) << 11) |
+               (static_cast<std::uint32_t>(vd) << 6) | fn;
+    };
+    const auto execute_vector = [&](std::uint8_t fn, std::uint8_t e = 0,
+                                    std::uint8_t vt = 2, std::uint8_t vs = 1,
+                                    std::uint8_t vd = 3) {
+        const auto op = encode_vector(fn, e, vt, vs, vd);
+        vector_rsp.write_imem(0, static_cast<std::uint8_t>(op >> 24));
+        vector_rsp.write_imem(1, static_cast<std::uint8_t>(op >> 16));
+        vector_rsp.write_imem(2, static_cast<std::uint8_t>(op >> 8));
+        vector_rsp.write_imem(3, static_cast<std::uint8_t>(op));
+        vector_rsp.set_pc(0);
+        vector_rsp.set_halted(false);
+        CHECK(vector_rsp.run(1) == 1u);
+    };
+    for (std::uint8_t lane = 0; lane < 8; ++lane) {
+        vector_rsp.set_vector_element(1, lane, 0x4000u);
+        vector_rsp.set_vector_element(2, lane, 0x4000u);
+    }
+    execute_vector(0x00); // VMULF: (0.5 * 0.5) rounded to 1.15.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x2000u);
+    execute_vector(0x1D, 9, 0, 0, 4); // VSAR ACC_MD.
+    CHECK(vector_rsp.vector_element(4, 0) == 0x2000u);
+    execute_vector(0x08); // VMACF adds another 0.25 without discarding precision.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x4000u);
+    execute_vector(0x1D, 9, 0, 0, 4);
+    CHECK(vector_rsp.vector_element(4, 0) == 0x4000u);
+
+    // Partial products preserve the distinct signed/unsigned operand formats.
+    vector_rsp.set_vector_element(1, 0, 0x0001u);
+    vector_rsp.set_vector_element(2, 0, 0x0002u);
+    execute_vector(0x04); // VMUDL: unsigned product >> 16.
+    CHECK(vector_rsp.vector_element(3, 0) == 0u);
+    execute_vector(0x1D, 10, 0, 0, 4); // ACC_LO.
+    CHECK(vector_rsp.vector_element(4, 0) == 0u);
+    execute_vector(0x07); // VMUDH: signed product shifted into ACC[47:16].
+    CHECK(vector_rsp.vector_element(3, 0) == 2u);
+
+    // VLT/VEQ/VNE/VGE select VS or VT and update only VCC_LO.
+    const std::uint16_t left_values[4] = {1u, 5u, 7u, 9u};
+    const std::uint16_t right_values[4] = {2u, 5u, 6u, 9u};
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), left_values[lane]);
+        vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane), right_values[lane]);
+    }
+    vector_rsp.set_vector_element(1, 4, 0xFFFFu);
+    vector_rsp.set_vector_element(2, 4, 1u);
+    execute_vector(0x20); // VLT
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x0003u);
+    CHECK(vector_rsp.vco() == 0u && vector_rsp.vce() == 0u);
+    CHECK(vector_rsp.vector_element(3, 0) == 1u && vector_rsp.vector_element(3, 2) == 6u);
+    execute_vector(0x21); // VEQ
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x000Au);
+    execute_vector(0x22); // VNE
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x0005u);
+    execute_vector(0x23); // VGE
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x00FCu);
+
+    // Broadcast element 8 selects lane zero for all eight operations.
+    vector_rsp.set_vector_element(2, 0, 3u);
+    for (unsigned lane = 0; lane < 8; ++lane)
+        vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), static_cast<std::uint16_t>(lane + 1u));
+    execute_vector(0x20, 8); // VLT with VT[0] broadcast.
+    CHECK(vector_rsp.vector_element(3, 0) == 1u);
+    CHECK(vector_rsp.vector_element(3, 1) == 2u);
+    CHECK(vector_rsp.vector_element(3, 3) == 3u);
+
+    // VCH records sign/clip state in VCO, VCC and VCE; VCL consumes it.
+    vector_rsp.set_vector_element(1, 0, 0xFFF0u); // -16
+    vector_rsp.set_vector_element(2, 0, 0x0010u); // +16
+    execute_vector(0x25); // VCH
+    CHECK((vector_rsp.vco() & 1u) != 0);
+    CHECK((vector_rsp.vcc() & 1u) != 0);
+    execute_vector(0x24); // VCL
+    CHECK((vector_rsp.vco() & 0xFFFFu) == 0u);
+    CHECK((vector_rsp.vce() & 1u) == 0u);
+
+    // CTC2/CFC2-visible flags remain 16-bit values and can be seeded for clips.
+    const auto ctc2_vco = (0x12u << 26) | (6u << 21) | (1u << 16);
+    vector_rsp.set_reg(1, 0xA55Au);
+    vector_rsp.write_imem(0, static_cast<std::uint8_t>(ctc2_vco >> 24));
+    vector_rsp.write_imem(1, static_cast<std::uint8_t>(ctc2_vco >> 16));
+    vector_rsp.write_imem(2, static_cast<std::uint8_t>(ctc2_vco >> 8));
+    vector_rsp.write_imem(3, static_cast<std::uint8_t>(ctc2_vco));
+    vector_rsp.set_pc(0);
+    vector_rsp.set_halted(false);
+    CHECK(vector_rsp.run(1) == 1u);
+    CHECK(vector_rsp.vco() == 0xA55Au);
+
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
     CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
     bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
