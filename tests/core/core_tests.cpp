@@ -39,6 +39,23 @@ int main() {
     CHECK(bus.read16(0x00000002u) == 0x5678u);
 
     auto& cpu = emulator.console().cpu();
+
+    // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
+    CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
+    bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
+    emulator.console().mi().set_interrupt(MipsInterface::Interrupt::Video, true);
+    CHECK(bus.read32(0x04300008u) == (1u << 3));
+    CHECK((cpu.cp0().cause() & (1ull << 10)) != 0);
+    cpu.cp0().write(12, (1ull << 22) | 1ull | (1ull << 10)); // BEV, IE, IM2.
+    bus.write32(0x00001000u, 0u);
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::Interrupt);
+    cpu.reset();
+    bus.write32(0x0430000Cu, 1u << 3); // Clear the VI mask.
+    CHECK(!emulator.console().mi().interrupt_pending());
+    CHECK((cpu.cp0().cause() & (1ull << 10)) == 0);
+    emulator.console().mi().set_interrupt(MipsInterface::Interrupt::Video, false);
     constexpr std::uint32_t code_base = 0x00001000u;
     constexpr std::uint32_t virtual_code_base = 0x80001000u;
     const std::uint32_t program[] = {
