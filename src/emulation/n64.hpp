@@ -1,5 +1,6 @@
 #pragma once
 
+#include "64DD/64dd.hpp"
 #include "cpu/cpu.hpp"
 #include "memory/memory_map.hpp"
 #include "memory/ram.hpp"
@@ -14,7 +15,7 @@ namespace jumbo64::emulation {
 
 class N64 {
 public:
-    explicit N64(std::size_t rdram_size = 4 * 1024 * 1024);
+    explicit N64(bool attach_64dd = false);
 
     void power_on();
     void reset();
@@ -26,9 +27,13 @@ public:
     [[nodiscard]] DeviceScheduler& scheduler() noexcept { return scheduler_; }
     [[nodiscard]] const DeviceScheduler& scheduler() const noexcept { return scheduler_; }
     [[nodiscard]] std::size_t rdram_size() const noexcept { return rdram_->size(); }
+    [[nodiscard]] bool has_64dd() const noexcept { return static_cast<bool>(disk_drive_); }
+    [[nodiscard]] DiskDrive64* disk_drive() noexcept { return disk_drive_.get(); }
+    [[nodiscard]] const DiskDrive64* disk_drive() const noexcept { return disk_drive_.get(); }
 
 private:
     std::shared_ptr<Ram> rdram_;
+    std::shared_ptr<DiskDrive64> disk_drive_;
     MemoryMap memory_map_;
     SystemBus bus_;
     Cpu cpu_;
