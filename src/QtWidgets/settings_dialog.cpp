@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
@@ -127,29 +128,52 @@ protected:
             deviceRow->addWidget(device, 1);
             root->addLayout(deviceRow);
 
-            auto* columns = new QHBoxLayout;
-            auto* inputs = new QListWidget(&dialog);
-            auto* levels = new QListWidget(&dialog);
-            inputs->setMinimumWidth(240);
-            levels->setMinimumWidth(180);
-            const QStringList keys{
-                "A", "B", "X", "Y", "Start", "Z", "L", "R", "D-pad Up",
-                "D-pad Down", "D-pad Left", "D-pad Right", "Left Stick X-",
-                "Left Stick X+", "Left Stick Y-", "Left Stick Y+",
-                "Right Stick X-", "Right Stick X+", "Right Stick Y-", "Right Stick Y+",
-                "Left Trigger", "Right Trigger", "Mouse Left", "Mouse Right",
-                "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
-                "Keyboard: S", "Keyboard: D", "Keyboard: Up", "Keyboard: Down",
-                "Keyboard: Left", "Keyboard: Right"
+            auto* inputs = new QTreeWidget(&dialog);
+            inputs->setColumnCount(2);
+            inputs->setHeaderLabels({QObject::tr("Available input"), QObject::tr("Live value")});
+            inputs->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+            inputs->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+            inputs->setMinimumWidth(440);
+            struct InputChoice { const char* label; const char* kind; };
+            const InputChoice choices[]{
+                {"A", "gamepad"}, {"B", "gamepad"}, {"X", "gamepad"}, {"Y", "gamepad"},
+                {"Start", "gamepad"}, {"Z trigger", "gamepad"}, {"L shoulder", "gamepad"},
+                {"R shoulder", "gamepad"}, {"D-pad Up", "gamepad"}, {"D-pad Down", "gamepad"},
+                {"D-pad Left", "gamepad"}, {"D-pad Right", "gamepad"},
+                {"Left Stick X-", "gamepad"}, {"Left Stick X+", "gamepad"},
+                {"Left Stick Y-", "gamepad"}, {"Left Stick Y+", "gamepad"},
+                {"Right Stick X-", "gamepad"}, {"Right Stick X+", "gamepad"},
+                {"Right Stick Y-", "gamepad"}, {"Right Stick Y+", "gamepad"},
+                {"Left Trigger", "gamepad"}, {"Right Trigger", "gamepad"},
+                {"Mouse Left", "mouse"}, {"Mouse Right", "mouse"},
+                {"Mouse Middle", "mouse"}, {"Keyboard: Enter", "keyboard"},
+                {"Keyboard: Space", "keyboard"}, {"Keyboard: W", "keyboard"},
+                {"Keyboard: A", "keyboard"}, {"Keyboard: S", "keyboard"},
+                {"Keyboard: D", "keyboard"}, {"Keyboard: Up", "keyboard"},
+                {"Keyboard: Down", "keyboard"}, {"Keyboard: Left", "keyboard"},
+                {"Keyboard: Right", "keyboard"}
             };
-            for (const auto& key : keys) {
-                inputs->addItem(key);
-                auto* bar = new QListWidgetItem(QStringLiteral("%1   0.00").arg(key));
-                levels->addItem(bar);
+            for (const auto& choice : choices) {
+                auto* item = new QTreeWidgetItem(inputs, {QString::fromLatin1(choice.label), QString()});
+                item->setData(0, Qt::UserRole, QString::fromLatin1(choice.kind));
+                auto* bar = new QProgressBar(inputs);
+                bar->setRange(0, 100);
+                bar->setValue(0);
+                bar->setFormat(QStringLiteral("0.00"));
+                bar->setMaximumWidth(150);
+                inputs->setItemWidget(item, 1, bar);
             }
-            columns->addWidget(inputs, 3);
-            columns->addWidget(levels, 2);
-            root->addLayout(columns, 1);
+            QObject::connect(device, &QComboBox::currentTextChanged, inputs, [=](const QString& selected) {
+                const QString kind = selected == QObject::tr("Keyboard") ? QStringLiteral("keyboard") :
+                                     selected == QObject::tr("Mouse") ? QStringLiteral("mouse") :
+                                     QStringLiteral("gamepad");
+                for (int i = 0; i < inputs->topLevelItemCount(); ++i) {
+                    auto* item = inputs->topLevelItem(i);
+                    item->setHidden(item->data(0, Qt::UserRole).toString() != kind);
+                }
+            });
+            device->setCurrentIndex(0);
+            root->addWidget(inputs, 1);
             add_note(root, QObject::tr("Input levels are shown as 0.00 until a live input backend is connected. "
                                        "Digital inputs are 0 or 1; analog inputs use a normalized 0–1 range."));
             auto* expression = new QLineEdit(this->text(), &dialog);
@@ -166,7 +190,7 @@ protected:
             root->addLayout(insertRow);
             QObject::connect(insert, &QPushButton::clicked, &dialog, [&] {
                 if (!inputs->currentItem()) return;
-                const QString value = inputs->currentItem()->text();
+                const QString value = inputs->currentItem()->text(0);
                 if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
                 expression->insert(value);
             });
