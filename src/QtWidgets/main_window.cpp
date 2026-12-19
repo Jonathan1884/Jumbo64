@@ -33,9 +33,19 @@ QString region_from_rom(const QString& path) {
     if (!file.open(QIODevice::ReadOnly) || file.size() <= 0x3E)
         return QObject::tr("Unknown");
 
-    if (!file.seek(0x3E))
+    // The country byte is at 0x3E in canonical .z64 byte order.
+    // .v64 swaps each 16-bit pair and .n64 reverses each 32-bit word.
+    qint64 country_offset = 0x3E;
+    if (!file.seek(0))
         return QObject::tr("Unknown");
+    const QByteArray magic = file.read(4);
+    if (magic == QByteArray::fromHex("37804012"))
+        country_offset = 0x3F;
+    else if (magic == QByteArray::fromHex("40123780"))
+        country_offset = 0x3D;
 
+    if (!file.seek(country_offset))
+        return QObject::tr("Unknown");
     const char code = file.read(1).value(0);
     switch (code) {
     case 'B': return QStringLiteral("MPAL");
@@ -234,7 +244,7 @@ void MainWindow::refresh_game_list() {
         auto* title_item = new QTableWidgetItem(info.completeBaseName());
         title_item->setData(Qt::UserRole, info.absoluteFilePath());
         game_table_->setItem(row, 1, title_item);
-        game_table_->setItem(row, 2, new QTableWidgetItem(disk ? tr("64DD") : region_from_rom(path)));
+        game_table_->setItem(row, 2, new QTableWidgetItem(region_from_rom(path)));
         game_table_->setItem(row, 3, new QTableWidgetItem(QStringLiteral("0h 0m")));
         game_table_->setItem(row, 4, new QTableWidgetItem(size_string(info.size())));
         ++count;
