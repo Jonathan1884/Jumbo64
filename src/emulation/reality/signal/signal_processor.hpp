@@ -48,7 +48,7 @@ private:
     void write_status_commands(std::uint32_t commands);
     void transfer_dma(bool dram_to_sp, std::uint32_t length_register);
     void on_rsp_break();
-    void update_interrupt();
+    void update_interrupt(bool asserted = false);
 };
 
 } // namespace jumbo64::emulation
