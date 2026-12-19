@@ -333,11 +333,12 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         return static_cast<std::uint16_t>(value);
     };
     const auto clamp_unsigned_low32 = [](std::int64_t value) {
-        const auto low = static_cast<std::uint32_t>(static_cast<std::uint64_t>(value));
-        const auto high = static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) >> 32);
-        if (high == 0u) return static_cast<std::uint16_t>(std::min(low, 0xFFFFu));
-        return (high == 0xFFFFFFFFu && (low & 0x80000000u) != 0)
-            ? static_cast<std::uint16_t>(low >> 16) : static_cast<std::uint16_t>(high >> 31 ? 0 : 0xFFFF);
+        const auto bits = static_cast<std::uint64_t>(value);
+        const auto high = static_cast<std::uint16_t>(bits >> 32);
+        const auto middle = static_cast<std::uint16_t>(bits >> 16);
+        const auto low = static_cast<std::uint16_t>(bits);
+        if (high == ((middle & 0x8000u) != 0 ? 0xFFFFu : 0u)) return low;
+        return (high & 0x8000u) != 0 ? static_cast<std::uint16_t>(0) : static_cast<std::uint16_t>(0xFFFF);
     };
 
     // Accumulator readback uses e=8 (HI), 9 (MD), and 10 (LO).
@@ -350,6 +351,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
     }
 
     std::uint16_t new_vco = 0;
+    std::uint16_t new_vcc = 0;
     std::uint8_t new_vce = 0;
     for (unsigned lane = 0; lane < 8; ++lane) {
         const auto lhs = vr_[vs][lane];
@@ -448,7 +450,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
             else if (function == 0x21u) choose_vs = equal && !vco_hi;
             else if (function == 0x22u) choose_vs = !equal || vco_hi;
             else choose_vs = sl > sr || (equal && !(vco_hi && vco_lo));
-            if (choose_vs) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (choose_vs) new_vcc |= static_cast<std::uint16_t>(1u << lane);
             result = choose_vs ? lhs : rhs;
             accumulator_[lane] = wrap48(result);
             break;
@@ -463,8 +465,8 @@ void Rsp::execute_vector(std::uint32_t instruction) {
                 const auto neg_rhs = static_cast<std::uint16_t>(-rhs);
                 low = (vce_ & (1u << lane)) != 0 ? lhs <= neg_rhs : lhs == neg_rhs;
             }
-            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
-            if (high) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            if (low) new_vcc |= static_cast<std::uint16_t>(1u << lane);
+            if (high) new_vcc |= static_cast<std::uint16_t>(1u << (lane + 8u));
             const auto bound = opposite ? static_cast<std::uint16_t>(-rhs) : rhs;
             const bool choose_bound = opposite ? low : high;
             result = choose_bound ? bound : lhs;
@@ -484,10 +486,10 @@ void Rsp::execute_vector(std::uint32_t instruction) {
                 : static_cast<std::int16_t>(lhs) >= static_cast<std::int16_t>(rhs);
             const bool vce = opposite && lhs == static_cast<std::uint16_t>(neg_rhs - 1u);
             const bool vco_hi = !vce && lhs != (opposite ? neg_rhs : rhs);
-            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (opposite) new_vco |= static_cast<std::uint16_t>(1u << lane);
             if (vco_hi) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
-            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
-            if (high) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            if (low) new_vcc |= static_cast<std::uint16_t>(1u << lane);
+            if (high) new_vcc |= static_cast<std::uint16_t>(1u << (lane + 8u));
             if (vce) new_vce |= static_cast<std::uint8_t>(1u << lane);
             const bool clip = opposite ? low : high;
             result = clip ? (opposite ? neg_rhs : rhs) : lhs;
@@ -513,7 +515,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
 
     if (function == 0x10u || function == 0x11u ||
         (function >= 0x20u && function <= 0x23u)) {
-        vcc_ = function >= 0x20u ? static_cast<std::uint16_t>(new_vco & 0x00FFu) : 0u;
+        vcc_ = function >= 0x20u ? static_cast<std::uint16_t>(new_vcc & 0x00FFu) : 0u;
         vco_ = 0;
         vce_ = 0;
     } else if (function == 0x14u) {
@@ -538,11 +540,11 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         vco_ = flags;
         vce_ = 0;
     } else if (function == 0x25u || function == 0x26u) {
-        vcc_ = new_vco;
+        vcc_ = new_vcc;
         vco_ = new_vco;
         vce_ = new_vce;
     } else if (function == 0x24u) {
-        vcc_ = new_vco;
+        vcc_ = new_vcc;
         vco_ = 0;
         vce_ = 0;
     }
