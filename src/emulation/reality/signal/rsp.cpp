@@ -88,7 +88,7 @@ void Rsp::write32_dmem(std::uint32_t address, std::uint32_t value) noexcept {
 std::uint32_t Rsp::run(std::uint32_t budget) {
     std::uint32_t executed = 0;
     while (executed < budget && !halted_) {
-        if (!step()) break;
+        (void)step();
         ++executed;
     }
     return executed;
@@ -160,7 +160,16 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
             break;
         }
         case 0x1A:
-            if (b != 0) { lo_ = static_cast<std::uint32_t>(signed32(a) / signed32(b)); hi_ = static_cast<std::uint32_t>(signed32(a) % signed32(b)); }
+            if (b != 0) {
+                const auto dividend = signed32(a);
+                const auto divisor = signed32(b);
+                if (dividend == std::numeric_limits<std::int32_t>::min() && divisor == -1) {
+                    lo_ = static_cast<std::uint32_t>(dividend); hi_ = 0;
+                } else {
+                    lo_ = static_cast<std::uint32_t>(dividend / divisor);
+                    hi_ = static_cast<std::uint32_t>(dividend % divisor);
+                }
+            }
             else { lo_ = (signed32(a) < 0) ? 1u : 0xFFFFFFFFu; hi_ = a; }
             break;
         case 0x1B:
