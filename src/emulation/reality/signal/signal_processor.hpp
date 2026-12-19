@@ -28,7 +28,7 @@ public:
     void reset() noexcept;
     [[nodiscard]] Rsp& rsp() noexcept { return rsp_; }
     [[nodiscard]] const Rsp& rsp() const noexcept { return rsp_; }
-    std::uint32_t run_rsp(std::uint32_t instruction_budget) { return rsp_.run(instruction_budget); }
+    std::uint32_t run_rsp(std::uint32_t instruction_budget);
     [[nodiscard]] std::uint32_t status() const noexcept { return status_; }
     [[nodiscard]] std::uint32_t memory_address() const noexcept { return sp_mem_addr_; }
     [[nodiscard]] std::uint32_t dram_address() const noexcept { return dram_addr_; }
