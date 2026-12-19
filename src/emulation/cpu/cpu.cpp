@@ -212,7 +212,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         case 0x07: set_reg(rd, sign_extend32(static_cast<std::uint32_t>(
                       std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)) >> (lhs & 31u)))); break; // SRAV
         case 0x08: next_pc_ = lhs; next_is_delay_slot_ = true; break; // JR
-        case 0x09: set_reg(rd, sign_extend32(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
+        case 0x09: set_reg(rd, instruction_pc + 8u); next_pc_ = lhs; break; // JALR
         case 0x0A: if (rhs == 0) set_reg(rd, lhs); break; // MOVZ
         case 0x0B: if (rhs != 0) set_reg(rd, lhs); break; // MOVN
         case 0x0F: break; // SYNC: ordering is provided by the single-threaded interpreter
@@ -318,7 +318,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         if (!valid) { raise(Exception::ReservedInstruction); break; }
         if (take) {
-            if (link) set_reg(31, sign_extend32(instruction_pc + 8u));
+            if (link) set_reg(31, instruction_pc + 8u);
             next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true;
         } else if (likely) {
             pc_ = next_pc_;
@@ -331,7 +331,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         break;
     case 0x03: // JAL
         set_reg(31, sign_extend32(instruction_pc + 8u));
-        next_pc_ = ((instruction_pc + 4u) & 0xF0000000u) | ((instruction & 0x03FFFFFFu) << 2);
+        next_pc_ = ((instruction_pc + 4u) & 0xFFFFFFFFF0000000ull) | (static_cast<std::uint64_t>(instruction & 0x03FFFFFFu) << 2); next_is_delay_slot_ = true;
         break;
     case 0x04: if (lhs == rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
     case 0x05: if (lhs != rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
@@ -396,7 +396,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         break;
     case 0x15: // BNEL
         if (lhs != rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
-        else { pc_ = next_pc_; next_pc_ += 4u; }
+        else { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
         break;
     case 0x18: { // DADDI
         const auto a = signed64(lhs);
