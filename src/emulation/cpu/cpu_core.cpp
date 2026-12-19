@@ -439,10 +439,16 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         const bool fr = (cp0_.status() & (1ull << 26)) != 0;
         switch (rs) {
         case 0x00: set_reg(rt, sign_extend32(fpu_.read_single(rd, fr))); break; // MFC1
-        case 0x01: set_reg(rt, fpu_.read_double(rd, fr)); break; // DMFC1
+        case 0x01: // DMFC1
+            if (!fr && (rd & 1u)) raise(Exception::ReservedInstruction);
+            else set_reg(rt, fpu_.read_double(rd, fr));
+            break;
         case 0x02: set_reg(rt, sign_extend32(fpu_.read_control(rd))); break; // CFC1
         case 0x04: fpu_.write_single(rd, fr, static_cast<std::uint32_t>(rhs)); break; // MTC1
-        case 0x05: fpu_.write_double(rd, fr, rhs); break; // DMTC1
+        case 0x05: // DMTC1
+            if (!fr && (rd & 1u)) raise(Exception::ReservedInstruction);
+            else fpu_.write_double(rd, fr, rhs);
+            break;
         case 0x06: // CTC1
             fpu_.write_control(rd, static_cast<std::uint32_t>(rhs));
             if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
