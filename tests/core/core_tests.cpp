@@ -75,9 +75,6 @@ int main() {
 
     emulator.reset();
     assert(emulator.console().bus().read32(0) == 0);
-    emulator.shutdown();
-    assert(!emulator.is_initialized());
-
     // Additional VR4300 integer operations: HI/LO, multiply/divide,
     // conditional moves, 64-bit arithmetic and REGIMM branch delay slots.
     cpu.reset();
@@ -182,6 +179,9 @@ int main() {
     assert(!cpu.step());
     assert(cpu.exception() == Cpu::Exception::Interrupt);
     assert(cpu.cp0().epc() == virtual_code_base + 8u);
+
+    emulator.shutdown();
+    assert(!emulator.is_initialized());
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
