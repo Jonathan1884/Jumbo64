@@ -566,9 +566,10 @@ int main() {
     CHECK(fpu.condition());
     fpu.write_double(4, false, std::bit_cast<std::uint64_t>(12.5));
     CHECK(std::bit_cast<double>(fpu.read_double(4, false)) == 12.5);
-    const auto cvt_d_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (5u << 6) | 0x21u;
+    // FR=0 double-precision destinations must use an even FGR.
+    const auto cvt_d_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (6u << 6) | 0x21u;
     CHECK(fpu.execute(cvt_d_s, false));
-    CHECK(std::bit_cast<double>(fpu.read_double(5, false)) == 1.5);
+    CHECK(std::bit_cast<double>(fpu.read_double(6, false)) == 1.5);
     const auto cvt_s_d = (0x11u << 26) | (17u << 21) | (4u << 11) | (6u << 6) | 0x20u;
     CHECK(fpu.execute(cvt_s_d, false));
     CHECK(std::bit_cast<float>(fpu.read_single(6, false)) == 12.5f);
