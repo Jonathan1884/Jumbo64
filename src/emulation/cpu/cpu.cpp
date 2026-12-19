@@ -14,6 +14,30 @@ std::uint64_t sign_extend32(std::uint32_t value) noexcept {
     return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int32_t>(value)));
 }
 
+struct Product128 { std::uint64_t high; std::uint64_t low; };
+Product128 multiply_unsigned64(std::uint64_t a, std::uint64_t b) noexcept {
+    const auto a0 = static_cast<std::uint32_t>(a), a1 = a >> 32;
+    const auto b0 = static_cast<std::uint32_t>(b), b1 = b >> 32;
+    const auto p0 = static_cast<std::uint64_t>(a0) * b0;
+    const auto p1 = a1 * b0;
+    const auto p2 = static_cast<std::uint64_t>(a0) * b1;
+    const auto p3 = a1 * b1;
+    const auto middle = (p0 >> 32) + static_cast<std::uint32_t>(p1) + static_cast<std::uint32_t>(p2);
+    return {p3 + (p1 >> 32) + (p2 >> 32) + (middle >> 32),
+            (middle << 32) | static_cast<std::uint32_t>(p0)};
+}
+Product128 multiply_signed64(std::uint64_t a, std::uint64_t b) noexcept {
+    const bool negative = ((a >> 63) != 0) != ((b >> 63) != 0);
+    const auto magnitude_a = (a >> 63) ? (0ull - a) : a;
+    const auto magnitude_b = (b >> 63) ? (0ull - b) : b;
+    auto product = multiply_unsigned64(magnitude_a, magnitude_b);
+    if (negative) {
+        product.low = ~product.low + 1u;
+        product.high = ~product.high + (product.low == 0 ? 1u : 0u);
+    }
+    return product;
+}
+
 } // namespace
 
 Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus), cache_(bus) {
@@ -277,6 +301,17 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         case 0x0C: raise(Exception::SystemCall); break; // SYSCALL
         case 0x0D: raise(Exception::Breakpoint); break; // BREAK
+        case 0x1C: { const auto p=multiply_signed64(lhs,rhs); hi_=p.high; lo_=p.low; break; } // DMULT
+        case 0x1D: { const auto p=multiply_unsigned64(lhs,rhs); hi_=p.high; lo_=p.low; break; } // DMULTU
+        case 0x1E: { // DDIV
+            const auto a=signed64(lhs), b=signed64(rhs);
+            if (b != 0) {
+                if (a == std::numeric_limits<std::int64_t>::min() && b == -1) { lo_=static_cast<std::uint64_t>(a); hi_=0; }
+                else { lo_=static_cast<std::uint64_t>(a / b); hi_=static_cast<std::uint64_t>(a % b); }
+            }
+            break;
+        }
+        case 0x1F: if (rhs != 0) { lo_=lhs/rhs; hi_=lhs%rhs; } break; // DDIVU
         case 0x20: case 0x22: { // ADD / SUB with overflow
             const auto a = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
             const auto b = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)));
