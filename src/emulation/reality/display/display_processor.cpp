@@ -5,8 +5,6 @@
 #include <utility>
 
 namespace jumbo64::emulation {
-namespace {
-}
 
 DisplayProcessor::DisplayProcessor(SystemBus& bus, DmemRead dmem_read,
                                    FullSyncCallback full_sync)
