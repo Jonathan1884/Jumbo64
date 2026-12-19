@@ -43,7 +43,17 @@ Product128 multiply_signed64(std::uint64_t a, std::uint64_t b) noexcept {
 } // namespace
 
 Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus), cache_(bus) {
+    bus_.set_write_observer(this, [](void* context, std::uint32_t address) noexcept {
+        auto* cpu = static_cast<Cpu*>(context);
+        if (cpu->reservation_valid_ &&
+            (address & ~0xFu) == (cpu->reservation_address_ & ~0xFu))
+            cpu->reservation_valid_ = false;
+    });
     reset();
+}
+
+Cpu::~Cpu() {
+    bus_.clear_write_observer(this);
 }
 
 void Cpu::reset() noexcept {
