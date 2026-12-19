@@ -400,7 +400,6 @@ void MainWindow::build_menu_bar() {
         statusBar()->showMessage(tr("No game is currently running"), 3000);
     });
     fullscreen_action_ = emulation_menu->addAction(tr("&Fullscreen"));
-    fullscreen_action_->setShortcut(Qt::Key_Alt | Qt::Key_Return);
     fullscreen_action_->setEnabled(true);
     fullscreen_action_->setShortcut(Qt::Key_Alt | Qt::Key_Return);
     connect(fullscreen_action_, &QAction::triggered, this, [this] {
