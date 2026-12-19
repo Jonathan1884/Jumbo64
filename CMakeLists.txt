@@ -13,6 +13,7 @@ option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
     src/emulation/64DD/64dd.cpp
+    src/emulation/cartridge.cpp
     src/emulation/cpu/cpu_core.cpp
     src/emulation/cpu/cpu_fpu.cpp
     src/emulation/cpu/cpu_call_stack.cpp
