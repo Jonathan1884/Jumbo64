@@ -1,0 +1,19 @@
+# Linux ppc64el (PowerPC 64-bit, little-endian) cross toolchain.
+#
+# Required host packages: powerpc64le-linux-gnu-g++
+# Optional sysroot: set JUMBO64_PPC64EL_SYSROOT before configuring.
+
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR ppc64le)
+
+set(CMAKE_CXX_COMPILER powerpc64le-linux-gnu-g++)
+
+if(DEFINED ENV{JUMBO64_PPC64EL_SYSROOT} AND NOT "$ENV{JUMBO64_PPC64EL_SYSROOT}" STREQUAL "")
+    set(CMAKE_SYSROOT "$ENV{JUMBO64_PPC64EL_SYSROOT}")
+    set(CMAKE_FIND_ROOT_PATH "${CMAKE_SYSROOT}")
+endif()
+
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
