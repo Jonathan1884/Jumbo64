@@ -115,7 +115,7 @@ void CpuCache::index_invalidate(std::array<Line, N>& cache, std::uint32_t addres
     const auto index = (address / LineSize) % cache.size();
     auto& item = cache[index];
     if (writeback_first) {
-        if constexpr (N == DataLines) writeback<DataLines>(item);
+        if constexpr (N == DataLines) writeback(item);
     }
     item.valid = false;
     item.dirty = false;
