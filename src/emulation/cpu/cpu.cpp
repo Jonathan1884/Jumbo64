@@ -251,9 +251,13 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
         default: valid = false; break;
         }
         if (!valid) { raise(Exception::ReservedInstruction); break; }
-        if (link) set_reg(31, sign_extend32(instruction_pc + 8u));
-        if (take) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
-        else if (likely) { pc_ = next_pc_; next_pc_ += 4u; }
+        if (take) {
+            if (link) set_reg(31, sign_extend32(instruction_pc + 8u));
+            next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
+        } else if (likely) {
+            pc_ = next_pc_;
+            next_pc_ += 4u;
+        }
         break;
     }
     case 0x02: // J
