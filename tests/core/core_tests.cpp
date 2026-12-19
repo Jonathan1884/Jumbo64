@@ -161,7 +161,7 @@ int main() {
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 4; ++i) CHECK(cpu.step());
     CHECK(cpu.reg(1) == 1u && cpu.reg(3) == 0x5678u);
-    CHECK(bus.read32(0x00008000u) == 0x5678u);
+    CHECK(cpu.caches().read32(0x00008000u) == 0x5678u);
 
     // A write to the reserved granule invalidates the reservation; SC fails.
     cpu.reset();
@@ -177,7 +177,7 @@ int main() {
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), failed_sc_program[i]);
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 3; ++i) CHECK(cpu.step());
-    CHECK(cpu.reg(1) == 0u && bus.read32(0x00008000u) == 0xAABBCCDDu);
+    CHECK(cpu.reg(1) == 0u && cpu.caches().read32(0x00008000u) == 0xAABBCCDDu);
 
     // Trap instructions raise the architectural Trap exception (ExcCode 13).
     cpu.reset();
