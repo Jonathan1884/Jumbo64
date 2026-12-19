@@ -57,9 +57,7 @@ std::uint8_t SignalProcessor::read8(std::uint32_t offset) {
     const auto index = static_cast<std::uint8_t>(reg_offset >> 2);
     const auto lane = reg_offset & 3u;
     const auto value = read_register(index);
-    const auto result = static_cast<std::uint8_t>(value >> ((3u - lane) * 8u));
-    if (index == 7u && lane == 3u) semaphore_ = 1;
-    return result;
+    return static_cast<std::uint8_t>(value >> ((3u - lane) * 8u));
 }
 
 void SignalProcessor::write8(std::uint32_t offset, std::uint8_t value) {
@@ -112,7 +110,7 @@ std::uint32_t SignalProcessor::read_register(std::uint8_t index) {
     case 4: return status_;
     case 5: return 0; // DMA_FULL is clear once synchronous DMA has completed.
     case 6: return dma_busy_ ? 1u : 0u;
-    case 7: return semaphore_;
+    case 7: { const auto value = semaphore_; semaphore_ = 1; return value; }
     default: return 0;
     }
 }
