@@ -48,6 +48,13 @@ int main() {
     bus.write32(0x04040004u, 0x200u); // DRAM_ADDR.
     bus.write32(0x04040008u, 7u); // One 8-byte RDRAM-to-SP DMA.
     CHECK(bus.read32(0x04000000u) == 0x89ABCDEFu);
+    bus.write32(0x00000300u, 0xAABBCCDDu);
+    bus.write32(0x00000304u, 0x10293847u);
+    bus.write32(0x04040000u, 0x10u); // SP_MEM_ADDR.
+    bus.write32(0x04040004u, 0x300u); // DRAM_ADDR.
+    bus.write32(0x04040008u, 0u); // Zero encodes the minimum 8-byte DMA.
+    CHECK(bus.read32(0x04000010u) == 0xAABBCCDDu);
+    CHECK(bus.read32(0x04000014u) == 0x10293847u);
 
     CHECK(bus.read32(0x0404001Cu) == 0u); // Semaphore read returns old value and acquires it.
     CHECK(bus.read32(0x0404001Cu) == 1u);
