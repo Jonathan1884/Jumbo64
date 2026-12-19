@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "name": "Default",
+  "input_api": "keyboard_mouse",
+  "extension": "none",
+  "analog_trigger_threshold": 0.90,
+  "joystick_direction_threshold": 0.85,
+  "joystick_axes": {
+    "up": "Y-",
+    "down": "Y+",
+    "right": "X+",
+    "left": "X-"
+  },
+  "controllers": [
+    { "port": 1, "device": "auto", "bindings": {} },
+    { "port": 2, "device": "auto", "bindings": {} },
+    { "port": 3, "device": "auto", "bindings": {} },
+    { "port": 4, "device": "auto", "bindings": {} }
+  ]
+}
