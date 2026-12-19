@@ -32,6 +32,11 @@
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QColor>
+#include <QPen>
+#include <QRectF>
 #include <algorithm>
 
 namespace jumbo64::ui {
@@ -265,6 +270,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
 
     auto* main = new QTreeWidgetItem(navigation_, {tr("Main")});
     auto* emulation = new QTreeWidgetItem(navigation_, {tr("Emulation")});
+    emulation->setData(0, Qt::UserRole, -1);
     auto* cpu = new QTreeWidgetItem(navigation_, {tr("CPU")});
     auto* graphics = new QTreeWidgetItem(navigation_, {tr("Graphics")});
     auto* controllers = new QTreeWidgetItem(navigation_, {tr("Controllers")});
@@ -443,6 +449,10 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
         if (!current) return;
         const int index = current->data(0, Qt::UserRole).toInt();
         if (index >= 0 && index < pages_->count()) pages_->setCurrentIndex(index);
+        if (current->text(0) == tr("Advanced") || current->text(0) == tr("N64")) {
+            if (auto* tabs = pages_->currentWidget()->findChild<QTabWidget*>())
+                tabs->setCurrentIndex(current->text(0) == tr("Advanced") ? 1 : 0);
+        }
     });
 
     select_page(initialPage);
