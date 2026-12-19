@@ -650,6 +650,8 @@ int main() {
     CHECK((fpu.read_control(31) & 0x0003F000u) == 0); // Cause is per-operation.
     CHECK((fpu.read_control(31) & (1u << 6)) != 0); // Flags remain sticky.
     fpu.write_control(31, 1u << 11); // Enable Invalid.
+    fpu.write_single(1, false, 0u);
+    fpu.write_single(2, false, 0u); // 0.0 / 0.0 raises Invalid.
     fpu.write_single(3, false, 0xDEADBEEFu);
     CHECK(fpu.execute(div_s, false));
     CHECK(fpu.exception_enabled());
