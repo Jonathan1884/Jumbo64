@@ -42,6 +42,7 @@ private:
     std::uint32_t read_length_{0};
     std::uint32_t write_length_{0};
     std::uint32_t status_{1u}; // HALT after reset.
+    std::uint32_t pc_write_latch_{0};
     std::uint32_t semaphore_{0};
     bool dma_busy_{false};
 
