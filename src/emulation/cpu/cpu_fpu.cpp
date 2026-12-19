@@ -17,7 +17,6 @@ constexpr std::uint32_t CauseOverflow = 1u << 14;
 constexpr std::uint32_t CauseUnderflow = 1u << 13;
 constexpr std::uint32_t CauseInexact = 1u << 12;
 constexpr std::uint32_t EnableShift = 7;
-constexpr std::uint32_t FlagShift = 2;
 int rounding_mode(std::uint32_t fcr) noexcept {
     switch (fcr & 3u) {
     case 1: return FE_TOWARDZERO;
@@ -61,15 +60,12 @@ void CpuFpu::write_control(std::uint8_t i, std::uint32_t v) noexcept {
     if (i == 31) fcr31_ = v & 0x0183FFFFu;
 }
 bool CpuFpu::exception_enabled() const noexcept {
-    return (fcr31_ & ((fcr31_ & CauseMask) >> (12 - EnableShift))) != 0;
+    return ((fcr31_ & CauseMask) >> 5 & (fcr31_ & EnableMask)) != 0;
 }
 void CpuFpu::signal(std::uint32_t causes) noexcept {
     fcr31_ = (fcr31_ & ~CauseMask) | (causes & CauseMask);
-    const auto enabled = (causes >> (12 - EnableShift)) & EnableMask;
-    if (enabled == 0) {
-        const auto flags = (causes >> (12 - FlagShift)) & FlagMask;
-        fcr31_ |= flags;
-    }
+    const auto enabled = (causes >> 5) & EnableMask;
+    if (enabled == 0) fcr31_ |= (causes >> 10) & FlagMask;
 }
 
 bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
@@ -80,13 +76,15 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
     const auto fn = static_cast<std::uint8_t>(ins & 63u);
     const bool single = fmt == 16u;
     const bool dbl = fmt == 17u;
-    if (!single && !dbl) return false;
+    const bool word = fmt == 20u;
+    const bool longword = fmt == 21u;
+    if (!single && !dbl && !word && !longword) return false;
     const auto a32 = std::bit_cast<float>(read_single(fs, fr));
     const auto b32 = std::bit_cast<float>(read_single(ft, fr));
     const auto a64 = std::bit_cast<double>(read_double(fs, fr));
     const auto b64 = std::bit_cast<double>(read_double(ft, fr));
     std::uint32_t cause = 0;
-    const int old_round = std::fegetround();
+    if (fn >= 0x30u && (single || dbl)) {\n        const bool unordered = single ? (std::isnan(a32) || std::isnan(b32)) : (std::isnan(a64) || std::isnan(b64));\n        const bool less = !unordered && (single ? a32 < b32 : a64 < b64);\n        const bool equal = !unordered && (single ? a32 == b32 : a64 == b64);\n        const auto predicate = fn & 15u;\n        const bool invalid = unordered && ((predicate & 8u) != 0 || (predicate & 1u) != 0);\n        if (invalid) signal(CauseInvalid);\n        const bool result = ((predicate & 1u) && unordered) || ((predicate & 2u) && less) || ((predicate & 4u) && equal);\n        fcr31_ = (fcr31_ & ~(1u << 23)) | (result ? (1u << 23) : 0u);\n        return true;\n    }\n    const int old_round = std::fegetround();
     std::fesetround(rounding_mode(fcr31_));
     if (single) {
         float out = 0.0f;
