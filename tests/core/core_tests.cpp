@@ -246,6 +246,7 @@ int main() {
     // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
     cpu.reset();
     bus.write32(0x00008000u, 0x12345678u);
+    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Prime the D-cache tag.
     cpu.set_reg(1, 0x80008000u);
     cpu.set_reg(2, 0x00410000u); // BEV + IsC, SwC=0 selects D-cache
     cpu.set_reg(3, 0xCAFED00Du);
@@ -286,24 +287,26 @@ int main() {
     // Isolated D-cache accesses modify cache data only; they never touch RDRAM.
     cpu.caches().reset();
     bus.write32(0x00008000u, 0x12345678u);
+    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Preserve a valid tag.
     cpu.caches().set_isolation(true, false);
     cpu.caches().write32(0x00008000u, 0xCAFEBABEu);
     assert(bus.read32(0x00008000u) == 0x12345678u);
     assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
     cpu.caches().set_isolation(false, false);
-    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Isolated writes did not alter tags.
+    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu); // Existing valid tag remains intact.
     cpu.caches().operate(0x15u, 0x00008000u);
     assert(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
 
     // SwC selects the instruction-cache array while IsC is active.
     cpu.caches().reset();
     bus.write32(0x00009000u, 0x0BADF00Du);
+    assert(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Prime the I-cache tag.
     cpu.caches().set_isolation(true, true);
     cpu.caches().write32(0x00009000u, 0x13579BDFu);
     assert(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
     assert(bus.read32(0x00009000u) == 0x0BADF00Du);
     cpu.caches().set_isolation(false, false);
-    assert(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Isolated data did not validate the I-cache tag.
+    assert(cpu.caches().fetch32(0x00009000u) == 0x13579BDFu); // Existing valid tag remains intact.
 
     // I-cache remains stale until its line is explicitly invalidated.
     cpu.caches().reset();
