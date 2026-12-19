@@ -119,15 +119,26 @@ int main() {
         0x24020009u, // ADDIU r2, r0, 9
         0x0022001Fu, // DDIVU r1, r2
         0x00002812u, // MFLO r5
-        0x00003010u  // MFHI r6
+        0x00003010u, // MFHI r6
+        0x2401FFFEu, // ADDIU r1, r0, -2
+        0x24020003u, // ADDIU r2, r0, 3
+        0x0022001Cu, // DMULT r1, r2
+        0x00003812u, // MFLO r7
+        0x00004010u, // MFHI r8
+        0x0022001Eu, // DDIV r1, r2
+        0x00004812u, // MFLO r9
+        0x00005010u  // MFHI r10
     };
     for (std::size_t i = 0; i < std::size(wide_program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), wide_program[i]);
     cpu.set_pc(virtual_code_base);
-    for (int i = 0; i < 8; ++i) assert(cpu.step());
+    for (int i = 0; i < 16; ++i) assert(cpu.step());
     assert(cpu.reg(3) == 0xFFFFFFFFFFFFFFFEull);
     assert(cpu.reg(4) == 1);
     assert(cpu.reg(5) == 11 && cpu.reg(6) == 1);
+    assert(cpu.reg(7) == 0xFFFFFFFFFFFFFFFAull);
+    assert(cpu.reg(8) == 0xFFFFFFFFFFFFFFFFull);
+    assert(cpu.reg(9) == 0 && cpu.reg(10) == 0xFFFFFFFFFFFFFFFEull);
 
     // CP0 setup and TLB translation: VA 0x00400000 -> PA 0x00003000.
     cpu.reset();
