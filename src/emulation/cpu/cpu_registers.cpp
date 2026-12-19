@@ -90,9 +90,9 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
             // User mode cannot access kernel segments. KSU=2 is supervisor,
             // KSU=1 is user; kernel mode is KSU=0.
             const auto ksu = (cp0_[12] >> 3) & 3u;
-            if (ksu == 1u && segment != 0u)
+            if (ksu == 1u && segment >= 4u)
                 return {Translation::AddressError, 0};
-            if (ksu == 2u && (segment == 6u || segment == 7u))
+            if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
                 return {Translation::AddressError, 0};
         }
     } else {
