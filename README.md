@@ -4,7 +4,7 @@ A cross-platform Nintendo 64 emulator project, built with C++20, CMake, and Qt 6
 
 ## Layout
 
-- `toolchain/`: cross-compilation toolchains.
+- `toolchain/`: CMake cross-compilation toolchains.
 - `executable/`: application entry point and Qt resource collection.
 - `cmake/`: CMake modules and presets.
 - `src/QtWidgets/`: desktop windows, dialogs, and UI components.
@@ -13,23 +13,109 @@ A cross-platform Nintendo 64 emulator project, built with C++20, CMake, and Qt 6
 - `extra/`: optional portable user data.
 - `tests/`: subsystem and integration tests.
 
+## Build target plan
+
+| Platform | Architecture | Build approach |
+|---|---|---|
+| Windows | x86_64 | Native MSVC |
+| Windows | ARM64 | MSVC ARM64 target |
+| Linux | amd64 | Native GCC/Clang |
+| Linux | armhf | ARM hard-float cross toolchain |
+| Linux | aarch64 | Native or cross toolchain |
+| Linux | ppc64el | Experimental cross toolchain |
+| Linux | riscv64 | Experimental cross toolchain |
+| macOS | Intel + Apple Silicon | Universal 2 build |
+| FreeBSD | amd64 | Native FreeBSD build |
+| FreeBSD | aarch64 | Native FreeBSD build |
+
+Windows x86, Linux i686/s390x, and FreeBSD riscv64 are not planned targets.
+
+The ppc64el and riscv64 configurations currently target the **emulation core only**. A complete Qt desktop build needs a Qt 6 Widgets installation built for the target architecture, plus a matching target sysroot and dependencies. The same requirement applies when cross-building the Linux ARM targets.
+
 ## Build on Windows
 
-Install Visual Studio Build Tools with the Desktop development with C++ workload, CMake, and Qt 6.4 or newer with the Qt Widgets component. Make sure the Qt installation's CMake package files are discoverable (for example, set `CMAKE_PREFIX_PATH` to the Qt installation prefix).
+Install Visual Studio Build Tools with the Desktop development with C++ workload, CMake, and Qt 6 with the Qt Widgets component. Make sure the Qt installation's CMake package files are discoverable (for example, set `CMAKE_PREFIX_PATH` to the Qt installation prefix).
 
-From a Visual Studio Developer PowerShell:
+From a Visual Studio Developer PowerShell, build x64:
 
 ```powershell
 cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="C:/Qt/6.x.x/msvc2022_64"
 cmake --build build --config Release --parallel
 ```
 
-The application is generated as `build/Release/Jumbo64.exe` with the Visual Studio generator. The exact Qt prefix depends on the installed Qt version and compiler kit.
-
-Run the core tests with:
+For Windows ARM64, use the ARM64 MSVC target and an ARM64 Qt kit:
 
 ```powershell
-ctest --test-dir build -C Release --output-on-failure
+cmake -S . -B build-arm64 -A ARM64 -DCMAKE_PREFIX_PATH="C:/Qt/6.x.x/msvc2022_arm64"
+cmake --build build-arm64 --config Release --parallel
+```
+
+The application is generated under the build directory (usually `Release/Jumbo64.exe` with the Visual Studio generator). The Qt prefix and generator platform must match the intended architecture.
+
+## Build on Linux
+
+Install a C++20 compiler, CMake, Ninja, and Qt 6 Widgets development files. For a native amd64 build:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+### Linux ARM cross-compilation
+
+The repository includes CMake toolchains and presets for armhf and aarch64. Install the matching cross compiler and target sysroot, then run:
+
+```sh
+cmake --preset linux-armhf-core
+cmake --build --preset linux-armhf-core
+
+cmake --preset linux-aarch64-core
+cmake --build --preset linux-aarch64-core
+```
+
+The presets build the portable emulation core only. To build the Qt application, provide a Qt 6 Widgets installation built for the target architecture and configure with `JUMBO64_BUILD_APP=ON` and the target Qt prefix.
+
+### Experimental Linux ppc64el and riscv64
+
+Install the corresponding GNU cross compiler and a target sysroot. The expected compiler names are:
+
+- ppc64el: `powerpc64le-linux-gnu-g++`
+- riscv64: `riscv64-linux-gnu-g++`
+
+Optionally set `JUMBO64_PPC64EL_SYSROOT` or `JUMBO64_RISCV64_SYSROOT` to the absolute sysroot path. Then build the core:
+
+```sh
+cmake --preset linux-ppc64el-core
+cmake --build --preset linux-ppc64el-core
+
+cmake --preset linux-riscv64-core
+cmake --build --preset linux-riscv64-core
+```
+
+These experimental presets deliberately disable the Qt application and tests: the host cannot run target binaries, and Qt must be built separately for each target. Run the resulting binaries on matching hardware or under a suitable emulator.
+
+## Build on macOS
+
+Install Xcode command-line tools, CMake, and a Qt 6 Widgets kit. To create a Universal 2 application containing both Intel and Apple Silicon slices:
+
+```sh
+cmake -S . -B build-universal -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+  -DCMAKE_PREFIX_PATH="/path/to/universal/Qt"
+cmake --build build-universal --parallel
+```
+
+The Qt installation must itself contain compatible Universal 2 libraries. Build on macOS with Apple's toolchain and SDK.
+
+## Build on FreeBSD
+
+Build natively on FreeBSD amd64 or aarch64 with a C++20 compiler, CMake, and Qt 6 Widgets development files:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 ## Build options
