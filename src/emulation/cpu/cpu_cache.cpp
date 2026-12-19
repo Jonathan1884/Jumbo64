@@ -9,7 +9,8 @@ void CpuCache::reset() noexcept {
     for (auto& item : data_) item.valid = false;
 }
 
-CpuCache::Line& CpuCache::line(std::array<Line, InstructionLines>& cache, std::uint32_t address) {
+template<std::size_t N>
+CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address) {
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
     const auto index = (base / LineSize) % cache.size();
     auto& item = cache[index];
@@ -23,16 +24,7 @@ CpuCache::Line& CpuCache::line(std::array<Line, InstructionLines>& cache, std::u
 }
 
 CpuCache::Line& CpuCache::data_line(std::uint32_t address) {
-    const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
-    const auto index = (base / LineSize) % data_.size();
-    auto& item = data_[index];
-    if (!item.valid || item.tag != base) {
-        for (std::size_t i = 0; i < LineSize; ++i)
-            item.bytes[i] = bus_.read8(base + static_cast<std::uint32_t>(i));
-        item.tag = base;
-        item.valid = true;
-    }
-    return item;
+    return line(data_, address);
 }
 
 std::uint8_t CpuCache::read_cached(std::array<Line, InstructionLines>& cache, std::uint32_t address) {
@@ -61,7 +53,8 @@ std::uint64_t CpuCache::read64(std::uint32_t address) {
     return (static_cast<std::uint64_t>(read32(address)) << 32) | read32(address + 4);
 }
 
-void CpuCache::invalidate(std::array<Line, InstructionLines>& cache, std::uint32_t address) noexcept {
+template<std::size_t N>
+void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address) noexcept {
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
     const auto index = (base / LineSize) % cache.size();
     if (cache[index].valid && cache[index].tag == base) cache[index].valid = false;
