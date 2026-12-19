@@ -72,6 +72,8 @@ void Cpu::set_reg(std::uint32_t index, std::uint64_t value) noexcept {
 void Cpu::set_pc(std::uint64_t value) noexcept {
     pc_ = value;
     next_pc_ = value + 4u;
+    next_is_delay_slot_ = false;
+    current_delay_slot_ = false;
     clear_exception();
 }
 
@@ -158,54 +160,6 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address) noexcept {
     pc_ = base + (refill ? 0x200ull : 0x180ull);
     next_pc_ = pc_ + 4u;
     halted_ = true;
-}
-
-bool Cpu::load(std::uint32_t address, unsigned width, std::uint64_t& value, bool sign_extend) {
-    if ((width == 2 && (address & 1u)) || (width == 4 && (address & 3u)) ||
-        (width == 8 && (address & 7u))) {
-        raise(Exception::AddressErrorLoad, address);
-        return false;
-    }
-
-    const auto physical = physical_address(address);
-    switch (width) {
-    case 1: value = bus_.read8(physical); break;
-    case 2: {
-        const auto raw = bus_.read16(physical);
-        value = sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(
-                                  std::bit_cast<std::int16_t>(raw))) : raw;
-        break;
-    }
-    case 4: {
-        const auto raw = bus_.read32(physical);
-        value = sign_extend ? sign_extend32(raw) : raw;
-        break;
-    }
-    case 8: value = bus_.read64(physical); break;
-    default: return false;
-    }
-    if (width == 1 && sign_extend)
-        value = static_cast<std::uint64_t>(static_cast<std::int64_t>(
-            static_cast<std::int8_t>(value)));
-    return true;
-}
-
-bool Cpu::store(std::uint32_t address, unsigned width, std::uint64_t value) {
-    if ((width == 2 && (address & 1u)) || (width == 4 && (address & 3u)) ||
-        (width == 8 && (address & 7u))) {
-        raise(Exception::AddressErrorStore, address);
-        return false;
-    }
-
-    const auto physical = physical_address(address);
-    switch (width) {
-    case 1: bus_.write8(physical, static_cast<std::uint8_t>(value)); break;
-    case 2: bus_.write16(physical, static_cast<std::uint16_t>(value)); break;
-    case 4: bus_.write32(physical, static_cast<std::uint32_t>(value)); break;
-    case 8: bus_.write64(physical, value); break;
-    default: return false;
-    }
-    return true;
 }
 
 bool Cpu::step() {
