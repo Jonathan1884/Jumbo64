@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cpu_cache.hpp"
+#include "cpu_fpu.hpp"
 #include "cpu_call_stack.hpp"
 #include "cpu_registers.hpp"
 #include "memory/system_bus.hpp"
@@ -15,7 +16,7 @@ public:
     enum class Exception : std::uint8_t {
         None, AddressErrorLoad, AddressErrorStore, ReservedInstruction, Trap,
         ArithmeticOverflow, SystemCall, Breakpoint, TlbLoad, TlbStore,
-        TlbModified, AddressErrorFetch, CoprocessorUnusable, Interrupt
+        TlbModified, AddressErrorFetch, CoprocessorUnusable, Interrupt, FloatingPoint
     };
 
     explicit Cpu(SystemBus& bus) noexcept;
@@ -35,6 +36,8 @@ public:
     [[nodiscard]] CpuRegisters& cp0() noexcept { return cp0_; }
     [[nodiscard]] const CpuRegisters& cp0() const noexcept { return cp0_; }
     [[nodiscard]] CpuCache& caches() noexcept { return cache_; }
+    [[nodiscard]] CpuFpu& fpu() noexcept { return fpu_; }
+    [[nodiscard]] const CpuFpu& fpu() const noexcept { return fpu_; }
     [[nodiscard]] const CpuCache& caches() const noexcept { return cache_; }
     [[nodiscard]] CpuCallStack& call_stack() noexcept { return call_stack_; }
     [[nodiscard]] const CpuCallStack& call_stack() const noexcept { return call_stack_; }
@@ -44,6 +47,7 @@ private:
     SystemBus& bus_;
     CpuCache cache_;
     CpuRegisters cp0_;
+    CpuFpu fpu_;
     CpuCallStack call_stack_;
     std::array<std::uint64_t, 32> gpr_{};
     std::uint64_t hi_{0}, lo_{0};
