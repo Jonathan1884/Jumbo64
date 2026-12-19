@@ -204,7 +204,6 @@ bool Cpu::step() {
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
     cp0_.tick();
-    gpr_[0] = 0;
     return !halted_;
 }
 
@@ -244,7 +243,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         case 0x09: set_reg(rd, instruction_pc + 8u); if (rd != 0u) call_stack_.on_call(instruction_pc, instruction_pc + 8u, lhs); next_pc_ = lhs; break; // JALR
         case 0x0A: if (rhs == 0) set_reg(rd, lhs); break; // MOVZ
         case 0x0B: if (rhs != 0) set_reg(rd, lhs); break; // MOVN
-        case 0x0F: break; // SYNC: ordering is provided by the single-threaded interpreter
+        case 0x0F: break; // SYNC: the core and bus are single-threaded, so no host fence is needed
         case 0x10: set_reg(rd, hi_); break; // MFHI
         case 0x11: hi_ = lhs; break; // MTHI
         case 0x12: set_reg(rd, lo_); break; // MFLO
@@ -604,7 +603,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         break;
     }
-    case 0x33: break; // PREF: prefetch hint; no architectural register result
+    case 0x33: break; // PREF is an implementation-dependent hint; safely ignored until cache prefetch timing exists
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
     case 0x1A: { // LDL, big-endian
         const auto aligned = effective & ~7u;
