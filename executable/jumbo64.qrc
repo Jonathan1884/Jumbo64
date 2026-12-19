@@ -1,0 +1,7 @@
+<RCC>
+  <qresource prefix="/images">
+    <file alias="64.png">../src/data/image/64.png</file>
+    <file alias="dd.png">../src/data/image/dd.png</file>
+    <file alias="j64.png">../src/data/image/j64.png</file>
+  </qresource>
+</RCC>
