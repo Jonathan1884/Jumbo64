@@ -102,7 +102,7 @@ int main() {
     // fill rectangle, update CURRENT, and assert DP interrupt on FullSync.
     bus.write64(0x00000800u, 0x3F10000300001000ull); // RGBA16, width 4, image at 0x1000.
     bus.write64(0x00000808u, 0x37000000F80107C1ull); // SetFillColor.
-    bus.write64(0x00000810u, 0x3600000000003010ull); // Fill rectangle (0,0)-(4,4).
+    bus.write64(0x00000810u, 0x3600000000100010ull); // Fill rectangle (0,0)-(4,4).
     bus.write64(0x00000818u, 0x2900000000000000ull); // FullSync.
     bus.write32(0x04100000u, 0x00000800u); // DP_START.
     bus.write32(0x04100004u, 0x00000820u); // DP_END starts FIFO processing.
