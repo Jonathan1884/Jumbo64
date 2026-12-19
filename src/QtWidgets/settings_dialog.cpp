@@ -41,12 +41,14 @@
 #include <QOperatingSystemVersion>
 #include <QStringList>
 #include <algorithm>
+#include <vector>
 
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
 #include <Xinput.h>
 #include <dxgi.h>
+#include <dinput.h>
 #endif
 
 #ifdef JUMBO64_HAS_SDL3
@@ -93,9 +95,88 @@ QStringList xinput_devices() {
     return names;
 }
 
+#ifdef Q_OS_WIN
+class DirectInputManager {
+public:
+    static DirectInputManager& instance() {
+        static DirectInputManager value;
+        return value;
+    }
+    QStringList names() const {
+        QStringList result;
+        for (const auto& device : devices_) result.push_back(device.name);
+        return result;
+    }
+    QString poll() {
+        for (const auto& entry : devices_) {
+            if (FAILED(entry.device->Poll())) entry.device->Acquire();
+            DIJOYSTATE2 state{};
+            if (FAILED(entry.device->GetDeviceState(sizeof(state), &state))) continue;
+            for (DWORD button = 0; button < 128; ++button) {
+                if (state.rgbButtons[button] & 0x80)
+                    return QStringLiteral("DirectInput: %1 Button %2").arg(entry.name).arg(button + 1);
+            }
+            if (state.lX > 27852) return QStringLiteral("DirectInput: %1 X+").arg(entry.name);
+            if (state.lX < -27852) return QStringLiteral("DirectInput: %1 X-").arg(entry.name);
+            if (state.lY > 27852) return QStringLiteral("DirectInput: %1 Y+").arg(entry.name);
+            if (state.lY < -27852) return QStringLiteral("DirectInput: %1 Y-").arg(entry.name);
+            if (state.rglSlider[0] > 27852) return QStringLiteral("DirectInput: %1 Trigger").arg(entry.name);
+        }
+        return {};
+    }
+private:
+    struct Entry { IDirectInputDevice8W* device{}; QString name; };
+    IDirectInput8W* input_{};
+    std::vector<Entry> devices_;
+
+    static BOOL CALLBACK enumerate_device(const DIDEVICEINSTANCEW* instance, VOID* context) {
+        auto* self = static_cast<DirectInputManager*>(context);
+        IDirectInputDevice8W* device = nullptr;
+        if (FAILED(self->input_->CreateDevice(instance->guidInstance, &device, nullptr)))
+            return DIENUM_CONTINUE;
+        if (FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
+            FAILED(device->SetCooperativeLevel(GetDesktopWindow(), DISCL_BACKGROUND | DISCL_NONEXCLUSIVE))) {
+            device->Release();
+            return DIENUM_CONTINUE;
+        }
+        const DWORD axisOffsets[] = {DIJOFS_X, DIJOFS_Y, DIJOFS_Z, DIJOFS_RX, DIJOFS_RY, DIJOFS_RZ};
+        for (const DWORD offset : axisOffsets) {
+            DIPROPRANGE range{};
+            range.diph.dwSize = sizeof(range);
+            range.diph.dwHeaderSize = sizeof(range.diph);
+            range.diph.dwHow = DIPH_BYOFFSET;
+            range.diph.dwObj = offset;
+            range.lMin = -32768;
+            range.lMax = 32767;
+            device->SetProperty(DIPROP_RANGE, &range.diph);
+        }
+        device->Acquire();
+        self->devices_.push_back({device, QString::fromWCharArray(instance->tszProductName)});
+        return DIENUM_CONTINUE;
+    }
+
+    DirectInputManager() {
+        if (SUCCEEDED(DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION,
+                IID_IDirectInput8W, reinterpret_cast<void**>(&input_), nullptr))) {
+            input_->EnumDevices(DI8DEVCLASS_GAMECTRL, enumerate_device, this, DIEDFL_ATTACHEDONLY);
+        }
+    }
+    ~DirectInputManager() {
+        for (auto& entry : devices_) {
+            entry.device->Unacquire();
+            entry.device->Release();
+        }
+        if (input_) input_->Release();
+    }
+};
+#endif
+
 QStringList controller_device_names() {
     QStringList names{QStringLiteral("Auto detect"), QStringLiteral("Keyboard + Mouse")};
     names.append(xinput_devices());
+#ifdef Q_OS_WIN
+    names.append(DirectInputManager::instance().names());
+#endif
 #ifdef JUMBO64_HAS_SDL3
     if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         int count = 0;
@@ -288,6 +369,8 @@ private:
             if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Right Trigger").arg(i + 1);
             if (!value.isEmpty()) { accept_capture(value); return; }
         }
+        const QString directInputValue = DirectInputManager::instance().poll();
+        if (!directInputValue.isEmpty()) { accept_capture(directInputValue); return; }
 #endif
 #ifdef JUMBO64_HAS_SDL3
         if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
