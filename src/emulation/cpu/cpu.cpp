@@ -16,7 +16,7 @@ std::uint64_t sign_extend32(std::uint32_t value) noexcept {
 
 } // namespace
 
-Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus) {
+Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus), cache_(bus) {
     reset();
 }
 
@@ -24,8 +24,12 @@ void Cpu::reset() noexcept {
     gpr_.fill(0);
     hi_ = 0;
     lo_ = 0;
-    pc_ = 0xBFC00000u;
-    next_pc_ = 0xBFC00004u;
+    pc_ = 0xFFFFFFFFBFC00000ull;
+    next_pc_ = 0xFFFFFFFFBFC00004ull;
+    cp0_.reset();
+    cache_.reset();
+    current_delay_slot_ = false;
+    next_is_delay_slot_ = false;
     exception_ = Exception::None;
     fault_pc_ = 0;
     bad_vaddr_ = 0;
@@ -41,7 +45,7 @@ void Cpu::set_reg(std::uint32_t index, std::uint64_t value) noexcept {
         gpr_[index] = value;
 }
 
-void Cpu::set_pc(std::uint32_t value) noexcept {
+void Cpu::set_pc(std::uint64_t value) noexcept {
     pc_ = value;
     next_pc_ = value + 4u;
     clear_exception();
@@ -54,19 +58,81 @@ void Cpu::clear_exception() noexcept {
     halted_ = false;
 }
 
-std::uint32_t Cpu::physical_address(std::uint32_t address) noexcept {
-    // KSEG0 and KSEG1 are directly mapped on the R4300. TLB translation for
-    // kuseg, ksseg, and kseg3 will be added with COP0.
-    if ((address & 0xE0000000u) == 0x80000000u ||
-        (address & 0xE0000000u) == 0xA0000000u)
-        return address & 0x1FFFFFFFu;
-    return address;
+bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical) {
+    const auto result = cp0_.translate(address, access);
+    switch (result.status) {
+    case CpuRegisters::Translation::Success: physical = result.physical_address; return true;
+    case CpuRegisters::Translation::Miss:
+    case CpuRegisters::Translation::Invalid:
+        raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address);
+        return false;
+    case CpuRegisters::Translation::Modified: raise(Exception::TlbModified, address); return false;
+    case CpuRegisters::Translation::AddressError:
+        raise(access == CpuRegisters::Access::Fetch ? Exception::AddressErrorFetch :
+              access == CpuRegisters::Access::Write ? Exception::AddressErrorStore : Exception::AddressErrorLoad, address);
+        return false;
+    }
+    return false;
 }
 
-void Cpu::raise(Exception exception, std::uint32_t bad_address) noexcept {
+bool Cpu::load(std::uint64_t address, unsigned width, std::uint64_t& value, bool sign_extend) {
+    if ((width == 2 && (address & 1u)) || (width == 4 && (address & 3u)) || (width == 8 && (address & 7u))) {
+        raise(Exception::AddressErrorLoad, address); return false;
+    }
+    std::uint32_t p{};
+    if (!translate(address, CpuRegisters::Access::Read, p)) return false;
+    switch (width) {
+    case 1: value = cache_.read8(p); break;
+    case 2: { auto v=cache_.read16(p); value=sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int16_t>(v))) : v; break; }
+    case 4: { auto v=cache_.read32(p); value=sign_extend ? sign_extend32(v) : v; break; }
+    case 8: value=cache_.read64(p); break;
+    default: return false;
+    }
+    if (width == 1 && sign_extend)
+        value = static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(value))));
+    return true;
+}
+
+bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
+    if ((width == 2 && (address & 1u)) || (width == 4 && (address & 3u)) || (width == 8 && (address & 7u))) {
+        raise(Exception::AddressErrorStore, address); return false;
+    }
+    std::uint32_t p{};
+    if (!translate(address, CpuRegisters::Access::Write, p)) return false;
+    switch (width) {
+    case 1: cache_.write8(p, static_cast<std::uint8_t>(value)); break;
+    case 2: cache_.write16(p, static_cast<std::uint16_t>(value)); break;
+    case 4: cache_.write32(p, static_cast<std::uint32_t>(value)); break;
+    case 8: cache_.write64(p, value); break;
+    default: return false;
+    }
+    return true;
+}
+
+void Cpu::raise(Exception exception, std::uint64_t bad_address) noexcept {
     exception_ = exception;
     fault_pc_ = current_instruction_pc_;
     bad_vaddr_ = bad_address;
+    std::uint8_t code = 10;
+    switch (exception) {
+    case Exception::Interrupt: code=0; break;
+    case Exception::TlbModified: code=1; break;
+    case Exception::TlbLoad: code=2; break;
+    case Exception::TlbStore: code=3; break;
+    case Exception::AddressErrorLoad: case Exception::AddressErrorFetch: code=4; break;
+    case Exception::AddressErrorStore: code=5; break;
+    case Exception::SystemCall: code=8; break;
+    case Exception::Breakpoint: code=9; break;
+    case Exception::ReservedInstruction: code=10; break;
+    case Exception::CoprocessorUnusable: code=11; break;
+    case Exception::ArithmeticOverflow: code=12; break;
+    case Exception::None: return;
+    }
+    cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address);
+    const bool refill = (exception == Exception::TlbLoad || exception == Exception::TlbStore) && !cp0_.exception_level();
+    const auto base = (cp0_.status() & (1ull << 22)) ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
+    pc_ = base + (refill ? 0x200ull : 0x180ull);
+    next_pc_ = pc_ + 4u;
     halted_ = true;
 }
 
