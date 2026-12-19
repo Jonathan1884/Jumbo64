@@ -117,6 +117,25 @@ int main() {
     CHECK(cpu.reg(8) == 0 && cpu.reg(9) == 9 && cpu.reg(10) == 0);
     CHECK(cpu.reg(11) == 5);
 
+    // Branch-likely instructions execute the delay slot only when taken.
+    cpu.reset();
+    const std::uint32_t branch_likely_program[] = {
+        0x24010000u, // ADDIU r1, r0, 0
+        0x58200002u, // BLEZL r1, target
+        0x24020002u, // Taken delay slot
+        0x24030003u, // Skipped
+        0x24040004u, // BLEZL target
+        0x5C200002u, // BGTZL r1, target (not taken)
+        0x24050006u, // Annulled delay slot
+        0x24060007u  // Continues after annulled slot
+    };
+    for (std::size_t i = 0; i < std::size(branch_likely_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), branch_likely_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 6; ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(2) == 2 && cpu.reg(3) == 0 && cpu.reg(4) == 4);
+    CHECK(cpu.reg(5) == 0 && cpu.reg(6) == 7);
+
     // MIPS III 64-bit HI/LO arithmetic.
     cpu.reset();
     cpu.set_reg(1, 0xFFFFFFFFFFFFFFFFull);
