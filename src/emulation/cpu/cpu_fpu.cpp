@@ -149,12 +149,12 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     const bool dbl = fmt == 17u;
     const bool word = fmt == 20u;
     const bool longword = fmt == 21u;
-    if (!single && !dbl && !word && !longword) return false;
+    if (!single && !dbl && !word && !longword) return unimplemented();
     const bool double_source = dbl || longword;
     const bool double_destination = (dbl && fn <= 0x07u) || fn == 0x21u || fn == 0x25u || (fn >= 0x08u && fn <= 0x0Bu);
     const bool double_binary = dbl && (fn <= 0x03u || fn >= 0x30u);
     if (!fr && ((double_source && (fs & 1u)) || (double_binary && (ft & 1u)) ||
-                (double_destination && fn < 0x30u && (fd & 1u)))) return false;
+                (double_destination && fn < 0x30u && (fd & 1u)))) return unimplemented();
 
     // MOV.fmt is a bit-preserving register transfer and does not update Cause
     // or Flag fields on the VR4300.
