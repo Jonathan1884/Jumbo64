@@ -181,6 +181,25 @@ int main() {
     CHECK((vector_rsp.vco() & 0xFFFFu) == 0u);
     CHECK((vector_rsp.vce() & 1u) == 0u);
 
+    // VSUBC supplies both borrow and not-equal bits to extended comparisons.
+    vector_rsp.set_vector_element(1, 0, 1u);
+    vector_rsp.set_vector_element(2, 0, 2u);
+    CHECK(execute_vector(0x15)); // VSUBC
+    CHECK((vector_rsp.vco() & 0x0101u) == 0x0101u);
+    vector_rsp.set_vector_element(1, 0, 2u);
+    vector_rsp.set_vector_element(2, 0, 2u);
+    CHECK(execute_vector(0x20)); // VLT consumes VCO's extended-precision equality state.
+    CHECK((vector_rsp.vcc() & 1u) != 0);
+
+    // VCH's one-bit edge case is carried into VCE for the following VCL.
+    vector_rsp.set_vector_element(1, 0, 0xFFEFu); // -17
+    vector_rsp.set_vector_element(2, 0, 0x0010u); // +16
+    CHECK(execute_vector(0x25)); // VCH: VS == -VT - 1.
+    CHECK((vector_rsp.vce() & 1u) != 0);
+    CHECK((vector_rsp.vco() & 0x0101u) == 0x0001u);
+    CHECK(execute_vector(0x24)); // VCL consumes VCE.
+    CHECK((vector_rsp.vce() & 1u) == 0u);
+
     // CTC2/CFC2-visible flags remain 16-bit values and can be seeded for clips.
     const auto ctc2_vco = (0x12u << 26) | (6u << 21) | (1u << 16);
     vector_rsp.set_reg(1, 0xA55Au);
