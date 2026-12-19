@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <exception>
 #include <vector>
+#include <utility>
 
 namespace jumbo64::ui {
 namespace {
@@ -238,7 +239,7 @@ private:
                 const QString result = QStringLiteral(
                     "CPU instructions executed: %1\nPC: 0x%2\nException: %3\nCPU halted: %4\n")
                     .arg(static_cast<qulonglong>(executed))
-                    .arg(pc, 16,  QLatin1Char('0'))
+                    .arg(pc, 16, 16, QLatin1Char('0'))
                     .arg(exception)
                     .arg(cpu.halted() ? tr("Yes") : tr("No"));
                 report += result.toUtf8();
