@@ -14,10 +14,6 @@ std::uint64_t sign_extend32(std::uint32_t value) noexcept {
     return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int32_t>(value)));
 }
 
-std::uint32_t sign_extend16(std::uint16_t value) noexcept {
-    return static_cast<std::uint32_t>(static_cast<std::int32_t>(std::bit_cast<std::int16_t>(value)));
-}
-
 } // namespace
 
 Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus) {
