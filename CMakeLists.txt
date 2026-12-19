@@ -12,6 +12,7 @@ option(JUMBO64_BUILD_APP "Build the Jumbo64 Qt application" ON)
 option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
+    src/emulation/64DD/64dd.cpp
     src/emulation/cpu/cpu.cpp
     src/emulation/emulator.cpp
     src/emulation/n64.cpp
@@ -63,9 +64,6 @@ if(JUMBO64_BUILD_APP)
 
     install(TARGETS Jumbo64 RUNTIME DESTINATION .)
 
-    # Deploy the Qt runtime beside the Windows executable. This includes
-    # Qt6Core/Gui/Widgets, platform plugins (notably qwindows.dll), and any
-    # additional Qt runtime dependencies detected by windeployqt.
     if(WIN32)
         get_filename_component(JUMBO64_QT_PREFIX "${Qt6_DIR}/../../.." ABSOLUTE)
         find_program(JUMBO64_WINDEPLOYQT_EXECUTABLE
