@@ -584,7 +584,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     advancedForm->addRow(tr("64DD expansion RAM size"), percent_slider("memory/dd_scale", 10, 500, 100, tr("64DD RAM"), advancedPage));
     advancedForm->addRow(tr("64DD VRAM size"), percent_slider("memory/dd_vram_scale", 10, 500, 100, tr("64DD VRAM"), advancedPage));
     advancedForm->addRow(tr("SP DMEM / IMEM size"), percent_slider("memory/sp_scale", 10, 500, 100, tr("SP memory"), advancedPage));
-    advancedForm->addRow(tr("VBI frequency"), percent_slider("timing/vbi", 1, 500, 100, tr("VBI frequency"), advancedPage));
+    advancedForm->addRow(tr("VBI frequency"), percent_slider("timing/vbi_percent", 1, 500, 100, tr("VBI frequency"), advancedPage));
     emulationTabs->addTab(advancedPage, tr("Advanced"));
     layout->addWidget(emulationTabs);
     add_note(layout, tr("100% is the standard hardware value. Memory scaling and VBI changes are stored as preferences; the core does not yet resize hardware memory or alter its video interrupt clock."));
@@ -595,8 +595,8 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* cpuForm = new QFormLayout(cpuGeneral);
     cpuForm->addRow(tr("CPU engine"), combo("cpu/engine",
         {"Interpreter", "Cached Interpreter", "JIT Recompiler"}, "JIT Recompiler", cpuGeneral));
-    cpuForm->addRow(tr("JIT code cache"), stepped_slider("cpu/jit_cache", 8, 72, 2, 48, tr(" MiB"), cpuGeneral));
-    cpuForm->addRow(tr("CPU clock multiplier"), percent_slider("cpu/clock", 5, 400, 100, tr("CPU clock"), cpuGeneral));
+    cpuForm->addRow(tr("JIT code cache"), stepped_slider("cpu/jit_cache_mib", 8, 72, 2, 48, tr(" MiB"), cpuGeneral));
+    cpuForm->addRow(tr("CPU clock multiplier"), percent_slider("cpu/clock_percent", 5, 400, 100, tr("CPU clock"), cpuGeneral));
     cpuForm->addRow(tr("I-cache size"), percent_slider("cpu/icache_scale", 10, 500, 100, tr("I-cache size"), cpuGeneral));
     cpuForm->addRow(tr("D-cache size"), percent_slider("cpu/dcache_scale", 10, 500, 100, tr("D-cache size"), cpuGeneral));
     cpuTabs->addTab(cpuGeneral, tr("General"));
