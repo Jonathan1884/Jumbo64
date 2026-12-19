@@ -41,7 +41,7 @@ int main() {
     constexpr std::uint32_t virtual_code_base = 0x80001000u;
     const std::uint32_t program[] = {
         0x24010005u, 0x24020007u, 0x00221821u, 0x00222024u,
-        0xAC430000u, 0x8D450000u, 0x10A30002u, 0x24060001u,
+        0xAD430000u, 0x8D450000u, 0x10A30002u, 0x24060001u,
         0x24070063u, 0x2408002Au
     };
     for (std::size_t i = 0; i < std::size(program); ++i)
