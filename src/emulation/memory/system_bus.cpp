@@ -33,6 +33,7 @@ std::uint64_t SystemBus::read64(std::uint32_t address) {
 void SystemBus::write8(std::uint32_t address, std::uint8_t value) {
     open_bus_ = (open_bus_ & 0xFFFFFF00u) | value;
     map_.write8(address, value);
+    if (write_observer_) write_observer_(observer_context_, address);
 }
 
 void SystemBus::write16(std::uint32_t address, std::uint16_t value) {
