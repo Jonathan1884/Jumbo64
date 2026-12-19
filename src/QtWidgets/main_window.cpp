@@ -157,8 +157,9 @@ void MainWindow::build_menu_bar() {
 
     auto* tools_menu = menuBar()->addMenu(tr("&Tools"));
     auto* bios_action = tools_menu->addAction(tr("Start 64DD BIOS"));
-    bios_action->setEnabled(false);
-    bios_action->setToolTip(tr("64DD BIOS launching is not implemented yet."));
+    connect(bios_action, &QAction::triggered, this, [this] {
+        QMessageBox::information(this, tr("64DD BIOS"), tr("64DD BIOS launching is not implemented yet."));
+    });
 
     auto* about_menu = menuBar()->addMenu(tr("&About"));
     auto* credits_action = about_menu->addAction(tr("&Credits"));
@@ -172,30 +173,16 @@ void MainWindow::build_tool_bar() {
     toolbar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     toolbar->setIconSize(QSize(26, 26));
 
-    auto add_button = [toolbar](const QString& text, QStyle::StandardPixmap icon, const QObject* receiver, const char* slot) {
-        auto* action = toolbar->addAction(system_icon(icon), text);
-        QObject::connect(action, SIGNAL(triggered()), receiver, slot);
-        return action;
-    };
-
     auto* open = toolbar->addAction(system_icon(QStyle::SP_DialogOpenButton), tr("Open"));
     connect(open, &QAction::triggered, this, &MainWindow::open_game_file);
     auto* refresh = toolbar->addAction(system_icon(QStyle::SP_BrowserReload), tr("Refresh"));
     connect(refresh, &QAction::triggered, this, &MainWindow::refresh_game_list);
     toolbar->addSeparator();
 
-    play_action_ = toolbar->addAction(system_icon(QStyle::SP_MediaPlay), tr("Play"));
-    play_action_->setEnabled(false);
-    connect(play_action_, &QAction::triggered, this, &MainWindow::play_selected_game);
-    close_action_ = toolbar->addAction(system_icon(QStyle::SP_MediaStop), tr("Close"));
-    close_action_->setEnabled(false);
-    connect(close_action_, &QAction::triggered, this, [this] {
-        statusBar()->showMessage(tr("No game is currently running"), 3000);
-    });
-    fullscreen_action_ = toolbar->addAction(system_icon(QStyle::SP_TitleBarMaxButton), tr("Fullscreen"));
-    fullscreen_action_->setEnabled(false);
-    screenshot_action_ = toolbar->addAction(system_icon(QStyle::SP_ComputerIcon), tr("Screenshot"));
-    screenshot_action_->setEnabled(false);
+    toolbar->addAction(play_action_);
+    toolbar->addAction(close_action_);
+    toolbar->addAction(fullscreen_action_);
+    toolbar->addAction(screenshot_action_);
     toolbar->addSeparator();
 
     auto* configuration = toolbar->addAction(system_icon(QStyle::SP_FileDialogDetailedView), tr("Config"));
