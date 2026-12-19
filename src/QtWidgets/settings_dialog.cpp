@@ -49,6 +49,10 @@
 #include <dxgi.h>
 #endif
 
+#ifdef JUMBO64_HAS_SDL3
+#include <SDL3/SDL.h>
+#endif
+
 namespace jumbo64::ui {
 namespace {
 
@@ -268,6 +272,52 @@ private:
             if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Left Trigger").arg(i + 1);
             if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Right Trigger").arg(i + 1);
             if (!value.isEmpty()) { accept_capture(value); return; }
+        }
+#endif
+#ifdef JUMBO64_HAS_SDL3
+        if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+            int count = 0;
+            SDL_JoystickID* ids = SDL_GetGamepads(&count);
+            for (int i = 0; ids && i < count; ++i) {
+                SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
+                if (!pad) continue;
+                QString value;
+                const auto button = [&](SDL_GamepadButton id, const char* label) {
+                    if (SDL_GetGamepadButton(pad, id))
+                        value = QStringLiteral("SDL: %1").arg(QString::fromLatin1(label));
+                };
+                button(SDL_GAMEPAD_BUTTON_SOUTH, "A");
+                button(SDL_GAMEPAD_BUTTON_EAST, "B");
+                button(SDL_GAMEPAD_BUTTON_WEST, "X");
+                button(SDL_GAMEPAD_BUTTON_NORTH, "Y");
+                button(SDL_GAMEPAD_BUTTON_START, "Start");
+                button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, "LB");
+                button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "RB");
+                button(SDL_GAMEPAD_BUTTON_DPAD_UP, "D-pad Up");
+                button(SDL_GAMEPAD_BUTTON_DPAD_DOWN, "D-pad Down");
+                button(SDL_GAMEPAD_BUTTON_DPAD_LEFT, "D-pad Left");
+                button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "D-pad Right");
+                const auto axis = [&](SDL_GamepadAxis id) {
+                    return SDL_GetGamepadAxis(pad, id) / 32767.0;
+                };
+                const double lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
+                const double ly = axis(SDL_GAMEPAD_AXIS_LEFTY);
+                const double rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
+                const double ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
+                if (value.isEmpty() && std::abs(lx) > 0.85) value = QStringLiteral("SDL: Left Stick %1").arg(lx > 0 ? "X+" : "X-");
+                if (value.isEmpty() && std::abs(ly) > 0.85) value = QStringLiteral("SDL: Left Stick %1").arg(ly > 0 ? "Y+" : "Y-");
+                if (value.isEmpty() && std::abs(rx) > 0.85) value = QStringLiteral("SDL: Right Stick %1").arg(rx > 0 ? "X+" : "X-");
+                if (value.isEmpty() && std::abs(ry) > 0.85) value = QStringLiteral("SDL: Right Stick %1").arg(ry > 0 ? "Y+" : "Y-");
+                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Left Trigger");
+                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Right Trigger");
+                SDL_CloseGamepad(pad);
+                if (!value.isEmpty()) {
+                    SDL_free(ids);
+                    accept_capture(value);
+                    return;
+                }
+            }
+            SDL_free(ids);
         }
 #endif
     }
