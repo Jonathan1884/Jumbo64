@@ -84,8 +84,10 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
     const bool sign_extended_32 = upper == 0 || upper == 0xFFFFFFFFull;
     if (sign_extended_32) {
         const auto segment = low >> 29;
-        if (segment == 4u || segment == 5u)
-            return {Translation::Success, low & 0x1FFFFFFFu};
+        if (segment == 4u)
+            return {Translation::Success, low & 0x1FFFFFFFu, true};
+        if (segment == 5u)
+            return {Translation::Success, low & 0x1FFFFFFFu, false};
         if (segment == 0u || segment == 1u || segment == 2u || segment == 3u || segment == 6u || segment == 7u) {
             // User mode cannot access kernel segments. KSU=2 is supervisor,
             // KSU=1 is user; kernel mode is KSU=0.
@@ -117,7 +119,8 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         auto pfn = (lo & EntryLoPfnMask) >> 6;
         pfn &= ~((page_size >> 12) - 1u);
         const auto physical = static_cast<std::uint32_t>((pfn << 12) | (address & offset_mask));
-        return {Translation::Success, physical};
+        const auto cache_attribute = static_cast<std::uint8_t>((lo >> 3) & 7u);
+        return {Translation::Success, physical, cache_attribute != 2u};
     }
     return {Translation::Miss, 0};
 }
