@@ -103,7 +103,6 @@ bool Rsp::step() {
     pc_ = next_pc_;
     next_pc_ = static_cast<std::uint16_t>((next_pc_ + 4u) & 0x0FFFu);
     execute(instruction, instruction_pc);
-    gpr_[0] = 0;
     return !halted_;
 }
 
