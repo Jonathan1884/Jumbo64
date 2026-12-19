@@ -142,8 +142,8 @@ int main() {
     CpuRegisters tlb_validation;
     tlb_validation.reset();
     tlb_validation.write(10, 0x00400011u); // VPN + ASID 0x11
-    tlb_validation.write(2, 0x000000C7u);  // PFN 3, G/V/D
-    tlb_validation.write(3, 0x00000107u);  // PFN 4, G/V/D
+    tlb_validation.write(2, 0x000000C6u);  // PFN 3, V/D (ASID-specific)
+    tlb_validation.write(3, 0x00000106u);  // PFN 4, V/D (ASID-specific)
     tlb_validation.tlb_write_indexed();
     auto even_page = tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read);
     auto odd_page = tlb_validation.translate(0x00404123u, CpuRegisters::Access::Read);
@@ -158,7 +158,7 @@ int main() {
     tlb_validation.write(0, 0);
     tlb_validation.tlb_read();
     assert(tlb_validation.read(10) == 0x00400011u);
-    assert(tlb_validation.read(2) == 0xC7u && tlb_validation.read(3) == 0x107u);
+    assert(tlb_validation.read(2) == 0xC6u && tlb_validation.read(3) == 0x106u);
 
     tlb_validation.write(2, 0x000000C5u); // Valid, but not dirty
     tlb_validation.tlb_write_indexed();
