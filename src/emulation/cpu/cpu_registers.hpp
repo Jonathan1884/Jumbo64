@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace jumbo64::emulation {
@@ -18,6 +19,7 @@ public:
     static constexpr std::size_t TlbEntryCount = 32;
 
     void reset() noexcept;
+    void tick() noexcept;
     [[nodiscard]] std::uint64_t read(std::uint8_t index) const noexcept;
     void write(std::uint8_t index, std::uint64_t value) noexcept;
     [[nodiscard]] Result translate(std::uint64_t virtual_address, Access access) const noexcept;
