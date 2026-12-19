@@ -26,7 +26,8 @@ void CpuCache::writeback(Line& item) noexcept {
 template<std::size_t N>
 CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address, bool fill) {
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
-    const auto index = (base / LineSize) % cache.size();
+    static_assert((N & (N - 1)) == 0, "Cache line count must be a power of two");
+    const auto index = (base >> 4) & (N - 1);
     auto& item = cache[index];
     if (isolated_ && ((N == InstructionLines) == isolate_instruction_))
         return item; // Isolation accesses the data array without changing tag/state.
@@ -66,13 +67,35 @@ std::uint8_t CpuCache::read8(std::uint32_t address) {
     return item.bytes[address & (LineSize - 1)];
 }
 std::uint16_t CpuCache::read16(std::uint32_t address) {
-    return static_cast<std::uint16_t>((static_cast<std::uint16_t>(read8(address)) << 8) | read8(address + 1));
+    const auto offset = address & (LineSize - 1);
+    if (offset + 2 > LineSize)
+        return static_cast<std::uint16_t>((static_cast<std::uint16_t>(read8(address)) << 8) | read8(address + 1));
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    return static_cast<std::uint16_t>((static_cast<std::uint16_t>(item.bytes[offset]) << 8) |
+                                      item.bytes[offset + 1]);
 }
 std::uint32_t CpuCache::read32(std::uint32_t address) {
-    return (static_cast<std::uint32_t>(read16(address)) << 16) | read16(address + 2);
+    const auto offset = address & (LineSize - 1);
+    if (offset + 4 > LineSize)
+        return (static_cast<std::uint32_t>(read16(address)) << 16) | read16(address + 2);
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    return (static_cast<std::uint32_t>(item.bytes[offset]) << 24) |
+           (static_cast<std::uint32_t>(item.bytes[offset + 1]) << 16) |
+           (static_cast<std::uint32_t>(item.bytes[offset + 2]) << 8) |
+           item.bytes[offset + 3];
 }
 std::uint64_t CpuCache::read64(std::uint32_t address) {
-    return (static_cast<std::uint64_t>(read32(address)) << 32) | read32(address + 4);
+    const auto offset = address & (LineSize - 1);
+    if (offset + 8 > LineSize)
+        return (static_cast<std::uint64_t>(read32(address)) << 32) | read32(address + 4);
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < 8; ++i)
+        value = (value << 8) | item.bytes[offset + i];
+    return value;
 }
 
 void CpuCache::write8(std::uint32_t address, std::uint8_t value) {
@@ -83,22 +106,50 @@ void CpuCache::write8(std::uint32_t address, std::uint8_t value) {
     if (!isolated_) item.dirty = true;
 }
 void CpuCache::write16(std::uint32_t address, std::uint16_t value) {
-    write8(address, static_cast<std::uint8_t>(value >> 8));
-    write8(address + 1, static_cast<std::uint8_t>(value));
+    const auto offset = address & (LineSize - 1);
+    if (offset + 2 > LineSize) {
+        write8(address, static_cast<std::uint8_t>(value >> 8));
+        write8(address + 1, static_cast<std::uint8_t>(value));
+        return;
+    }
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    item.bytes[offset] = static_cast<std::uint8_t>(value >> 8);
+    item.bytes[offset + 1] = static_cast<std::uint8_t>(value);
+    if (!isolated_) item.dirty = true;
 }
 void CpuCache::write32(std::uint32_t address, std::uint32_t value) {
-    write16(address, static_cast<std::uint16_t>(value >> 16));
-    write16(address + 2, static_cast<std::uint16_t>(value));
+    const auto offset = address & (LineSize - 1);
+    if (offset + 4 > LineSize) {
+        write16(address, static_cast<std::uint16_t>(value >> 16));
+        write16(address + 2, static_cast<std::uint16_t>(value));
+        return;
+    }
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    for (unsigned i = 0; i < 4; ++i)
+        item.bytes[offset + i] = static_cast<std::uint8_t>(value >> (24u - i * 8u));
+    if (!isolated_) item.dirty = true;
 }
 void CpuCache::write64(std::uint32_t address, std::uint64_t value) {
-    write32(address, static_cast<std::uint32_t>(value >> 32));
-    write32(address + 4, static_cast<std::uint32_t>(value));
+    const auto offset = address & (LineSize - 1);
+    if (offset + 8 > LineSize) {
+        write32(address, static_cast<std::uint32_t>(value >> 32));
+        write32(address + 4, static_cast<std::uint32_t>(value));
+        return;
+    }
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false) : line(data_, address, true);
+    for (unsigned i = 0; i < 8; ++i)
+        item.bytes[offset + i] = static_cast<std::uint8_t>(value >> (56u - i * 8u));
+    if (!isolated_) item.dirty = true;
 }
 
 template<std::size_t N>
 void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept {
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
-    const auto index = (base / LineSize) % cache.size();
+    static_assert((N & (N - 1)) == 0, "Cache line count must be a power of two");
+    const auto index = (base >> 4) & (N - 1);
     auto& item = cache[index];
     if (item.valid && item.tag == base) {
         if (writeback_first) {
@@ -111,7 +162,8 @@ void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address, boo
 
 template<std::size_t N>
 void CpuCache::index_invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept {
-    const auto index = (address / LineSize) % cache.size();
+    static_assert((N & (N - 1)) == 0, "Cache line count must be a power of two");
+    const auto index = (address >> 4) & (N - 1);
     auto& item = cache[index];
     if (writeback_first) {
         if constexpr (N == DataLines) writeback(item);
