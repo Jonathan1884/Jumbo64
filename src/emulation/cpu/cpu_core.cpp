@@ -54,6 +54,10 @@ void Cpu::reset() noexcept {
     next_pc_ = 0xFFFFFFFFBFC00004ull;
     cp0_.reset();
     cache_.reset();
+    call_stack_.clear();
+    reservation_valid_ = false;
+    reservation_address_ = 0;
+    reservation_width_ = 0;
     current_delay_slot_ = false;
     next_is_delay_slot_ = false;
     exception_ = Exception::None;
@@ -133,6 +137,7 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     std::uint32_t p{};
     bool cached = true;
     if (!translate(address, CpuRegisters::Access::Write, p, &cached)) return false;
+    if (reservation_valid_ && ((p & ~0xFu) == (reservation_address_ & ~0xFu))) reservation_valid_ = false;
     switch (width) {
     case 1: if (cached) cache_.write8(p, static_cast<std::uint8_t>(value)); else bus_.write8(p, static_cast<std::uint8_t>(value)); break;
     case 2: if (cached) cache_.write16(p, static_cast<std::uint16_t>(value)); else bus_.write16(p, static_cast<std::uint16_t>(value)); break;
@@ -145,6 +150,7 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
 
 void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill) noexcept {
     exception_ = exception;
+    reservation_valid_ = false;
     fault_pc_ = current_instruction_pc_;
     bad_vaddr_ = bad_address;
     std::uint8_t code = 10;
@@ -157,6 +163,7 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill)
     case Exception::AddressErrorStore: code=5; break;
     case Exception::SystemCall: code=8; break;
     case Exception::Breakpoint: code=9; break;
+    case Exception::Trap: code=13; break;
     case Exception::ReservedInstruction: code=10; break;
     case Exception::CoprocessorUnusable: code=11; break;
     case Exception::ArithmeticOverflow: code=12; break;
@@ -230,8 +237,8 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         case 0x06: set_reg(rd, sign_extend32(static_cast<std::uint32_t>(rhs) >> (lhs & 31u))); break; // SRLV
         case 0x07: set_reg(rd, sign_extend32(static_cast<std::uint32_t>(
                       std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)) >> (lhs & 31u)))); break; // SRAV
-        case 0x08: next_pc_ = lhs; next_is_delay_slot_ = true; break; // JR
-        case 0x09: set_reg(rd, instruction_pc + 8u); next_pc_ = lhs; break; // JALR
+        case 0x08: call_stack_.on_return(lhs); next_pc_ = lhs; next_is_delay_slot_ = true; break; // JR
+        case 0x09: set_reg(rd, instruction_pc + 8u); if (rd != 0u) call_stack_.on_call(instruction_pc, instruction_pc + 8u, lhs); next_pc_ = lhs; break; // JALR
         case 0x0A: if (rhs == 0) set_reg(rd, lhs); break; // MOVZ
         case 0x0B: if (rhs != 0) set_reg(rd, lhs); break; // MOVN
         case 0x0F: break; // SYNC: ordering is provided by the single-threaded interpreter
@@ -279,6 +286,12 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
             }
             break;
         }
+        case 0x30: if (signed64(lhs) >= signed64(rhs)) raise(Exception::Trap); break; // TGE
+        case 0x31: if (lhs >= rhs) raise(Exception::Trap); break; // TGEU
+        case 0x32: if (signed64(lhs) < signed64(rhs)) raise(Exception::Trap); break; // TLT
+        case 0x33: if (lhs < rhs) raise(Exception::Trap); break; // TLTU
+        case 0x34: if (lhs == rhs) raise(Exception::Trap); break; // TEQ
+        case 0x36: if (lhs != rhs) raise(Exception::Trap); break; // TNE
         case 0x0C: raise(Exception::SystemCall); break; // SYSCALL
         case 0x0D: raise(Exception::Breakpoint); break; // BREAK
         case 0x1C: { const auto p=multiply_signed64(lhs,rhs); hi_=p.high; lo_=p.low; break; } // DMULT
@@ -349,11 +362,18 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         switch (rt) {
         case 0: case 2: case 16: case 18: take = negative; break; // BLTZ*
         case 1: case 3: case 17: case 19: take = !negative; break; // BGEZ*
+        case 8: if (signed64(lhs) >= simm) raise(Exception::Trap); break; // TGEI
+        case 9: if (lhs >= static_cast<std::uint64_t>(static_cast<std::int64_t>(simm))) raise(Exception::Trap); break; // TGEIU
+        case 10: if (signed64(lhs) < simm) raise(Exception::Trap); break; // TLTI
+        case 11: if (lhs < static_cast<std::uint64_t>(static_cast<std::int64_t>(simm))) raise(Exception::Trap); break; // TLTIU
+        case 12: if (lhs == static_cast<std::uint64_t>(static_cast<std::int64_t>(simm))) raise(Exception::Trap); break; // TEQI
+        case 14: if (lhs != static_cast<std::uint64_t>(static_cast<std::int64_t>(simm))) raise(Exception::Trap); break; // TNEI
         default: valid = false; break;
         }
         if (!valid) { raise(Exception::ReservedInstruction); break; }
+        if (rt >= 8u && rt <= 14u) { if (halted_) break; else break; }
         if (take) {
-            if (link) set_reg(31, instruction_pc + 8u);
+            if (link) { set_reg(31, instruction_pc + 8u); call_stack_.on_call(instruction_pc, instruction_pc + 8u, instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4)); }
             next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true;
         } else if (likely) {
             pc_ = next_pc_;
@@ -365,9 +385,13 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x02: // J
         next_pc_ = ((instruction_pc + 4u) & 0xFFFFFFFFF0000000ull) | (static_cast<std::uint64_t>(instruction & 0x03FFFFFFu) << 2); next_is_delay_slot_ = true;
         break;
-    case 0x03: // JAL
+    case 0x03: { // JAL
         set_reg(31, instruction_pc + 8u);
-        next_pc_ = ((instruction_pc + 4u) & 0xFFFFFFFFF0000000ull) | (static_cast<std::uint64_t>(instruction & 0x03FFFFFFu) << 2); next_is_delay_slot_ = true;
+        const auto target = ((instruction_pc + 4u) & 0xFFFFFFFFF0000000ull) | (static_cast<std::uint64_t>(instruction & 0x03FFFFFFu) << 2);
+        call_stack_.on_call(instruction_pc, instruction_pc + 8u, target);
+        next_pc_ = target; next_is_delay_slot_ = true;
+        break;
+    }
         break;
     case 0x04: if (lhs == rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
     case 0x05: if (lhs != rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
@@ -470,6 +494,42 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x24: { std::uint64_t v{}; if (load(effective, 1, v, false)) set_reg(rt, v); break; }
     case 0x25: { std::uint64_t v{}; if (load(effective, 2, v, false)) set_reg(rt, v); break; }
     case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
+    case 0x30: // LL
+    case 0x34: { // LLD
+        const unsigned width = opcode == 0x30u ? 4u : 8u;
+        std::uint64_t value{};
+        if (load(effective, width, value, width == 4u)) {
+            std::uint32_t physical{};
+            bool cacheable{};
+            if (translate(effective, CpuRegisters::Access::Read, physical, &cacheable)) {
+                set_reg(rt, value);
+                reservation_valid_ = true;
+                reservation_address_ = physical;
+                reservation_width_ = width;
+            }
+        }
+        break;
+    }
+    case 0x38: // SC
+    case 0x3C: { // SCD
+        const unsigned width = opcode == 0x38u ? 4u : 8u;
+        if ((effective & (width - 1u)) != 0) {
+            raise(Exception::AddressErrorStore, effective);
+            break;
+        }
+        std::uint32_t physical{};
+        bool cacheable{};
+        if (!translate(effective, CpuRegisters::Access::Write, physical, &cacheable)) {
+            reservation_valid_ = false;
+            break;
+        }
+        const bool success = reservation_valid_ &&
+            reservation_address_ == physical && reservation_width_ == width;
+        reservation_valid_ = false;
+        if (success && !store(effective, width, rhs)) break;
+        set_reg(rt, width == 4u ? sign_extend32(success ? 1u : 0u) : (success ? 1u : 0u));
+        break;
+    }
     case 0x2F: { // CACHE
         std::uint32_t p{};
         if (translate(effective, CpuRegisters::Access::Read, p))

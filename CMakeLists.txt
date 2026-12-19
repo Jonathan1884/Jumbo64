@@ -13,8 +13,18 @@ option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
     src/emulation/64DD/64dd.cpp
-    src/emulation/cpu/cpu.cpp
+    src/emulation/cpu/cpu_core.cpp
+    src/emulation/cpu/cpu_call_stack.cpp
     src/emulation/cpu/cpu_cache.cpp
+    src/emulation/cpu/cpu_code_cache.cpp
+    src/emulation/cpu/cpu_disasm.cpp
+    src/emulation/cpu/cpu_recompiler.cpp
+    src/emulation/cpu/cpu_recompiler_x64.cpp
+    src/emulation/cpu/cpu_recompiler_arm32.cpp
+    src/emulation/cpu/cpu_recompiler_arm64.cpp
+    src/emulation/cpu/cpu_recompiler_ppc64.cpp
+    src/emulation/cpu/cpu_recompiler_riscv64.cpp
+    src/emulation/cpu/cpu_recompiler_generic.cpp
     src/emulation/cpu/cpu_registers.cpp
     src/emulation/emulator.cpp
     src/emulation/n64.cpp
@@ -25,7 +35,23 @@ add_library(jumbo64_core
 )
 
 target_include_directories(jumbo64_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/emulation")
+
 target_compile_features(jumbo64_core PUBLIC cxx_std_20)
+
+# Select a host backend descriptor. Native code generation is deliberately
+# disabled until each architecture has a tested instruction emitter.
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR};${CMAKE_GENERATOR_PLATFORM}" JUMBO64_HOST_TARGET)
+if(JUMBO64_HOST_TARGET MATCHES "x86_64|amd64|x64")
+    target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_X64=1)
+elseif(JUMBO64_HOST_TARGET MATCHES "aarch64|arm64")
+    target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_ARM64=1)
+elseif(JUMBO64_HOST_TARGET MATCHES "armv[5-8]|armhf|arm")
+    target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_ARM32=1)
+elseif(JUMBO64_HOST_TARGET MATCHES "ppc64le|powerpc64le")
+    target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_PPC64=1)
+elseif(JUMBO64_HOST_TARGET MATCHES "riscv64")
+    target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_RISCV64=1)
+endif()
 
 if(MSVC)
     target_compile_options(jumbo64_core PRIVATE /W4 /permissive-)
