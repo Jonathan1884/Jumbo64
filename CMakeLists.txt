@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Jumbo64 VERSION 0.1.0 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
+project(Jumbo64 VERSION 0.1.10 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,8 +60,10 @@ endif()
 
 if(MSVC)
     target_compile_options(jumbo64_core PRIVATE /W4 /permissive-)
+    set_source_files_properties(src/emulation/cpu/cpu_fpu.cpp PROPERTIES COMPILE_OPTIONS "/fp:strict")
 else()
     target_compile_options(jumbo64_core PRIVATE -Wall -Wextra -Wpedantic)
+    set_source_files_properties(src/emulation/cpu/cpu_fpu.cpp PROPERTIES COMPILE_OPTIONS "-frounding-math;-fno-fast-math")
 endif()
 
 if(JUMBO64_BUILD_APP)
@@ -78,7 +80,7 @@ if(JUMBO64_BUILD_APP)
     target_include_directories(Jumbo64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/QtWidgets")
     target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
     target_compile_definitions(Jumbo64 PRIVATE
-        JUMBO64_VERSION="0.1.00"
+        JUMBO64_VERSION="0.1.10"
     )
 
     if(JUMBO64_PORTABLE_MODE)
