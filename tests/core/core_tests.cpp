@@ -168,6 +168,20 @@ int main() {
     assert(cpu.exception() == Cpu::Exception::TlbLoad);
     assert(cpu.cp0().read(8) == 0x00400000u);
     assert(cpu.cp0().read(14) == 0x00400000u);
+    assert(cpu.pc() == 0xFFFFFFFFBFC00200ull); // BEV TLB-refill vector
+
+    // CP0 Count/Compare raises the timer interrupt when enabled.
+    cpu.reset();
+    cpu.cp0().write(11, 2); // Compare
+    cpu.cp0().write(12, (1ull << 22) | 1ull | (1ull << 15)); // BEV, IE, IM7
+    bus.write32(code_base, 0); // NOP
+    bus.write32(code_base + 4, 0); // NOP
+    cpu.set_pc(virtual_code_base);
+    assert(cpu.step());
+    assert(cpu.step());
+    assert(!cpu.step());
+    assert(cpu.exception() == Cpu::Exception::Interrupt);
+    assert(cpu.cp0().epc() == virtual_code_base + 8u);
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
