@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 #include "about_dialog.hpp"
+#include "emulator.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -39,6 +40,9 @@
 #include <QHBoxLayout>
 #include <QTextCursor>
 #include <QStringList>
+#include <cstdint>
+#include <exception>
+#include <vector>
 
 namespace jumbo64::ui {
 namespace {
@@ -110,7 +114,7 @@ public:
         auto* hint = new QLabel(
             tr("Choose one Nintendo 64 cartridge image (.z64, .v64, .n64, .ndd, .d64) "
                "or a test executable (.exe). Executables are launched directly. "
-               "Cartridge execution will be connected when the emulator can boot games."), this);
+               "Cartridge execution currently uses an experimental HLE boot path; graphics and full RCP execution are still in development."), this);
         hint->setWordWrap(true);
         root->addWidget(hint);
 
@@ -198,8 +202,57 @@ private:
         }
 
         if (is_rom) {
-            report += QStringLiteral("NOT RUN: Cartridge execution is not implemented yet.\n");
-            output_->appendPlainText(tr("This is a valid cartridge selection, but Jumbo64 cannot boot N64 games yet. The ROM was not executed."));
+            QFile rom_file(selected);
+            if (!rom_file.open(QIODevice::ReadOnly)) {
+                report += QStringLiteral("ERROR: Could not read ROM: %1\n").arg(rom_file.errorString());
+                output_->appendPlainText(tr("Could not read cartridge image: %1").arg(rom_file.errorString()));
+                save_log(report);
+                return;
+            }
+
+            const QByteArray rom_data = rom_file.readAll();
+            std::vector<std::uint8_t> image(
+                reinterpret_cast<const std::uint8_t*>(rom_data.constData()),
+                reinterpret_cast<const std::uint8_t*>(rom_data.constData()) + rom_data.size());
+            try {
+                jumbo64::emulation::Emulator runtime;
+                runtime.initialize();
+                runtime.console().load_cartridge(std::move(image));
+                const auto title = QString::fromLatin1(runtime.console().cartridge().title().c_str());
+                runtime.console().boot_cartridge_hle();
+                output_->appendPlainText(tr("Cartridge loaded: %1").arg(title));
+                output_->appendPlainText(tr("Experimental HLE boot: copied second-stage boot image to RDRAM 0x400."));
+                output_->appendPlainText(tr("Executing MIPS CPU..."));
+                report += QStringLiteral("Cartridge: %1\nROM size: %2 bytes\n").arg(title).arg(rom_data.size());
+                report += QStringLiteral("Boot mode: experimental HLE (PIF/CIC IPL3 bypassed)\n");
+                constexpr std::uint64_t instruction_limit = 250000;
+                std::uint64_t executed = 0;
+                auto& cpu = runtime.console().cpu();
+                while (executed < instruction_limit && cpu.step()) {
+                    ++executed;
+                    if ((executed & 0x3FFFu) == 0)
+                        QCoreApplication::processEvents();
+                }
+                const auto pc = static_cast<qulonglong>(cpu.pc());
+                const auto exception = static_cast<unsigned>(cpu.exception());
+                const QString result = QStringLiteral(
+                    "CPU instructions executed: %1\nPC: 0x%2\nException: %3\nCPU halted: %4\n")
+                    .arg(static_cast<qulonglong>(executed))
+                    .arg(pc, 16,  QLatin1Char('0'))
+                    .arg(exception)
+                    .arg(cpu.halted() ? tr("Yes") : tr("No"));
+                report += result.toUtf8();
+                report += executed == instruction_limit
+                    ? QByteArray("Execution stopped at the instruction budget.\n")
+                    : QByteArray("Execution stopped because the CPU halted or raised an exception.\n");
+                output_->appendPlainText(result);
+                output_->appendPlainText(executed == instruction_limit
+                    ? tr("Reached the 250,000-instruction diagnostic budget.")
+                    : tr("CPU stopped; inspect PC and exception above to identify the next missing boot feature."));
+            } catch (const std::exception& error) {
+                report += QStringLiteral("BOOT ERROR: %1\n").arg(QString::fromLocal8Bit(error.what())).toUtf8();
+                output_->appendPlainText(tr("Cartridge boot failed: %1").arg(QString::fromLocal8Bit(error.what())));
+            }
             save_log(report);
             return;
         }
