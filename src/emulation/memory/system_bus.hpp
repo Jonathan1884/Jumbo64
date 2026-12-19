@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace jumbo64::emulation {
+
+class MemoryMap;
+
+// Big-endian, byte-addressed physical bus. Device accesses are resolved by
+// MemoryMap; unmapped reads return the current open-bus value.
+class SystemBus {
+public:
+    explicit SystemBus(MemoryMap& map) noexcept;
+
+    [[nodiscard]] std::uint8_t read8(std::uint32_t address);
+    [[nodiscard]] std::uint16_t read16(std::uint32_t address);
+    [[nodiscard]] std::uint32_t read32(std::uint32_t address);
+    [[nodiscard]] std::uint64_t read64(std::uint32_t address);
+
+    void write8(std::uint32_t address, std::uint8_t value);
+    void write16(std::uint32_t address, std::uint16_t value);
+    void write32(std::uint32_t address, std::uint32_t value);
+    void write64(std::uint32_t address, std::uint64_t value);
+
+    [[nodiscard]] std::uint32_t open_bus_value() const noexcept { return open_bus_; }
+    void set_open_bus_value(std::uint32_t value) noexcept { open_bus_ = value; }
+
+private:
+    MemoryMap& map_;
+    std::uint32_t open_bus_{0xFFFFFFFFu};
+};
+
+} // namespace jumbo64::emulation
