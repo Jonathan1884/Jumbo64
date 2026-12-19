@@ -137,10 +137,12 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     case 0x05: index_invalidate(data_, address, false); break; // Index load tag
     case 0x11: invalidate(data_, address, false); break; // Hit invalidate
     case 0x15: invalidate(data_, address, true); break;  // Hit writeback invalidate
-    case 0x19: { // Hit writeback
-        auto& item = line(data_, address, false);
-        if (item.tag == (address & ~static_cast<std::uint32_t>(LineSize - 1)))
-            writeback<DataLines>(item);
+    case 0x19: { // Hit writeback (does not allocate on a miss)
+        const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
+        const auto index = (base / LineSize) % data_.size();
+        auto& item = data_[index];
+        if (item.valid && item.tag == base)
+            writeback(item);
         break;
     }
     default: break;
