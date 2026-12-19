@@ -1,0 +1,63 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+
+namespace jumbo64::emulation {
+
+// RSP scalar processor state. The vector register file is represented as
+// sixteen-bit lanes; vector execution is added incrementally.
+class Rsp final {
+public:
+    using Cop0Read = std::function<std::uint32_t(std::uint8_t)>;
+    using Cop0Write = std::function<void(std::uint8_t, std::uint32_t)>;
+    using BreakCallback = std::function<void()>;
+
+    void reset() noexcept;
+    void set_cop0_callbacks(Cop0Read read, Cop0Write write);
+    void set_break_callback(BreakCallback callback);
+    [[nodiscard]] bool step();
+    std::uint32_t run(std::uint32_t instruction_budget);
+
+    [[nodiscard]] bool halted() const noexcept { return halted_; }
+    [[nodiscard]] bool broke() const noexcept { return broke_; }
+    [[nodiscard]] bool unsupported_instruction() const noexcept { return unsupported_instruction_; }
+    [[nodiscard]] std::uint16_t pc() const noexcept { return pc_; }
+    void set_pc(std::uint16_t value) noexcept;
+    void set_halted(bool halted) noexcept { halted_ = halted; }
+    [[nodiscard]] std::uint32_t reg(std::uint8_t index) const noexcept;
+    void set_reg(std::uint8_t index, std::uint32_t value) noexcept;
+    [[nodiscard]] std::uint16_t vector_element(std::uint8_t reg, std::uint8_t element) const noexcept;
+    void set_vector_element(std::uint8_t reg, std::uint8_t element, std::uint16_t value) noexcept;
+
+    [[nodiscard]] std::uint8_t read_dmem(std::uint16_t address) const noexcept;
+    void write_dmem(std::uint16_t address, std::uint8_t value) noexcept;
+    [[nodiscard]] std::uint8_t read_imem(std::uint16_t address) const noexcept;
+    void write_imem(std::uint16_t address, std::uint8_t value) noexcept;
+
+private:
+    std::array<std::uint32_t, 32> gpr_{};
+    std::array<std::array<std::uint16_t, 8>, 32> vr_{};
+    std::array<std::int64_t, 8> accumulator_{};
+    std::array<std::uint8_t, 4096> dmem_{};
+    std::array<std::uint8_t, 4096> imem_{};
+    std::uint32_t hi_{0};
+    std::uint32_t lo_{0};
+    std::uint16_t pc_{0};
+    std::uint16_t next_pc_{4};
+    bool halted_{true};
+    bool broke_{false};
+    bool unsupported_instruction_{false};
+    Cop0Read cop0_read_{};
+    Cop0Write cop0_write_{};
+    BreakCallback break_callback_{};
+
+    [[nodiscard]] std::uint32_t fetch32(std::uint16_t address) const noexcept;
+    [[nodiscard]] std::uint32_t read32_dmem(std::uint32_t address) const noexcept;
+    void write32_dmem(std::uint32_t address, std::uint32_t value) noexcept;
+    void execute(std::uint32_t instruction, std::uint16_t instruction_pc);
+    void unsupported() noexcept;
+};
+
+} // namespace jumbo64::emulation
