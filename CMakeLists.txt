@@ -91,6 +91,17 @@ if(JUMBO64_BUILD_APP)
     if(TARGET SDL3::SDL3)
         target_link_libraries(Jumbo64 PRIVATE SDL3::SDL3)
         target_compile_definitions(Jumbo64 PRIVATE JUMBO64_HAS_SDL3=1)
+        if(WIN32)
+            get_target_property(JUMBO64_SDL3_TYPE SDL3::SDL3 TYPE)
+            if(JUMBO64_SDL3_TYPE STREQUAL "SHARED_LIBRARY")
+                add_custom_command(TARGET Jumbo64 POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:Jumbo64>"
+                    COMMENT "Copying SDL3 gamepad runtime"
+                    VERBATIM
+                )
+            endif()
+        endif()
     endif()
     if(WIN32)
         target_link_libraries(Jumbo64 PRIVATE xinput9_1_0 dxgi dinput8 dxguid)
