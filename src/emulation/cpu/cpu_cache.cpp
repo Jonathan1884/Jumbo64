@@ -52,10 +52,18 @@ std::uint8_t CpuCache::read_instruction_byte(std::uint32_t address) {
 }
 
 std::uint32_t CpuCache::fetch32(std::uint32_t address) {
-    return (static_cast<std::uint32_t>(read_instruction_byte(address)) << 24) |
-           (static_cast<std::uint32_t>(read_instruction_byte(address + 1)) << 16) |
-           (static_cast<std::uint32_t>(read_instruction_byte(address + 2)) << 8) |
-           read_instruction_byte(address + 3);
+    const auto offset = address & (LineSize - 1);
+    if (offset + 4 > LineSize) {
+        return (static_cast<std::uint32_t>(read_instruction_byte(address)) << 24) |
+               (static_cast<std::uint32_t>(read_instruction_byte(address + 1)) << 16) |
+               (static_cast<std::uint32_t>(read_instruction_byte(address + 2)) << 8) |
+               read_instruction_byte(address + 3);
+    }
+    auto& item = line(instruction_, address, true);
+    return (static_cast<std::uint32_t>(item.bytes[offset]) << 24) |
+           (static_cast<std::uint32_t>(item.bytes[offset + 1]) << 16) |
+           (static_cast<std::uint32_t>(item.bytes[offset + 2]) << 8) |
+           item.bytes[offset + 3];
 }
 
 std::uint8_t CpuCache::read8(std::uint32_t address) {
