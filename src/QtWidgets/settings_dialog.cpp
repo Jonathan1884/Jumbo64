@@ -459,7 +459,8 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
 }
 
 void SettingsDialog::add_page(const QString& key, const QString&, QWidget* page, QTreeWidgetItem* item) {
-    const int index = pages_->addWidget(page);
+    const int existing = pages_->indexOf(page);
+    const int index = existing >= 0 ? existing : pages_->addWidget(page);
     if (item) {
         item->setData(0, Qt::UserRole, index);
         item->setData(0, Qt::UserRole + 1, key);
