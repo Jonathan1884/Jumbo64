@@ -504,6 +504,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
             if (translate(effective, CpuRegisters::Access::Read, physical, &cacheable)) {
                 set_reg(rt, value);
                 reservation_valid_ = true;
+                cp0_.set_lladdr(physical);
                 reservation_address_ = physical;
                 reservation_width_ = width;
             }

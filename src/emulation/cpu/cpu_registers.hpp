@@ -31,6 +31,7 @@ public:
     [[nodiscard]] std::uint8_t asid() const noexcept { return static_cast<std::uint8_t>(cp0_[10]); }
 
     void set_bad_vaddr(std::uint64_t value) noexcept;
+    void set_lladdr(std::uint32_t physical_address) noexcept;
     void enter_exception(std::uint8_t exception_code, std::uint64_t fault_pc,
                          bool in_delay_slot, std::uint64_t bad_vaddr = 0) noexcept;
     [[nodiscard]] bool exception_level() const noexcept { return (cp0_[12] & 2u) != 0; }

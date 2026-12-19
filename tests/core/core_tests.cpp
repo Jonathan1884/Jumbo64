@@ -161,6 +161,7 @@ int main() {
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 4; ++i) CHECK(cpu.step());
     CHECK(cpu.reg(1) == 1u && cpu.reg(3) == 0x5678u);
+    CHECK(cpu.cp0().read(17) == 0x8000u);
     CHECK(cpu.caches().read32(0x00008000u) == 0x5678u);
 
     // A write to the reserved granule invalidates the reservation; SC fails.
@@ -422,6 +423,7 @@ int main() {
     tag_registers.write(29, 0xFFFFFFFFu);
     CHECK(tag_registers.read(28) == 0x0FFFFFC0u);
     CHECK(tag_registers.read(29) == 0u);
+    CHECK(tag_registers.read(26) == 0u && tag_registers.read(27) == 0u);
 
     // D-cache is write-back: bus memory is updated on explicit writeback
     // or dirty-line eviction, not immediately on every cached store.

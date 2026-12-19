@@ -35,13 +35,14 @@ void CpuRegisters::tick() noexcept {
 
 std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
     if (index == 1) return random_;
+    if (index == 26 || index == 27 || index == 29) return 0; // R4300 PErr, CacheErr and TagHi read as zero.
     return index < cp0_.size() ? cp0_[index] : 0;
 }
 
 void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     if (index >= cp0_.size()) return;
     switch (index) {
-    case 1: case 8: case 15: case 16: case 17: case 18: case 19: case 29:
+    case 1: case 8: case 15: case 16: case 17: case 18: case 19: case 26: case 27: case 29:
         return;
     case 0: cp0_[0] = value & 0x1Full; break;
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
@@ -69,6 +70,10 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 7: cp0_[7] = value; break;
     default: cp0_[index] = value; break;
     }
+}
+
+void CpuRegisters::set_lladdr(std::uint32_t physical_address) noexcept {
+    cp0_[17] = physical_address & ~0xFu;
 }
 
 void CpuRegisters::set_bad_vaddr(std::uint64_t value) noexcept {
