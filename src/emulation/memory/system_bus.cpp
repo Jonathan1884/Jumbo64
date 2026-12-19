@@ -1,0 +1,56 @@
+#include "system_bus.hpp"
+#include "memory_map.hpp"
+
+namespace jumbo64::emulation {
+
+SystemBus::SystemBus(MemoryMap& map) noexcept : map_(map) {}
+
+std::uint8_t SystemBus::read8(std::uint32_t address) {
+    const auto value = map_.read8(address);
+    open_bus_ = (open_bus_ & 0xFFFFFF00u) | value;
+    return value;
+}
+
+std::uint16_t SystemBus::read16(std::uint32_t address) {
+    const auto value = static_cast<std::uint16_t>((static_cast<std::uint16_t>(read8(address)) << 8) |
+                                                   read8(address + 1));
+    return value;
+}
+
+std::uint32_t SystemBus::read32(std::uint32_t address) {
+    const auto value = (static_cast<std::uint32_t>(read8(address)) << 24) |
+                       (static_cast<std::uint32_t>(read8(address + 1)) << 16) |
+                       (static_cast<std::uint32_t>(read8(address + 2)) << 8) |
+                       static_cast<std::uint32_t>(read8(address + 3));
+    open_bus_ = value;
+    return value;
+}
+
+std::uint64_t SystemBus::read64(std::uint32_t address) {
+    return (static_cast<std::uint64_t>(read32(address)) << 32) | read32(address + 4);
+}
+
+void SystemBus::write8(std::uint32_t address, std::uint8_t value) {
+    open_bus_ = (open_bus_ & 0xFFFFFF00u) | value;
+    map_.write8(address, value);
+}
+
+void SystemBus::write16(std::uint32_t address, std::uint16_t value) {
+    write8(address, static_cast<std::uint8_t>(value >> 8));
+    write8(address + 1, static_cast<std::uint8_t>(value));
+}
+
+void SystemBus::write32(std::uint32_t address, std::uint32_t value) {
+    open_bus_ = value;
+    write8(address, static_cast<std::uint8_t>(value >> 24));
+    write8(address + 1, static_cast<std::uint8_t>(value >> 16));
+    write8(address + 2, static_cast<std::uint8_t>(value >> 8));
+    write8(address + 3, static_cast<std::uint8_t>(value));
+}
+
+void SystemBus::write64(std::uint32_t address, std::uint64_t value) {
+    write32(address, static_cast<std::uint32_t>(value >> 32));
+    write32(address + 4, static_cast<std::uint32_t>(value));
+}
+
+} // namespace jumbo64::emulation
