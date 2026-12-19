@@ -8,12 +8,13 @@
 
 namespace jumbo64::emulation {
 
-// Small functional R4300 cache model. Lines are direct-mapped and write-through
-// for now; cache control opcodes are routed here rather than being ignored.
+// Functional R4300 cache arrays. D-cache is write-back/write-allocate;
+// cache isolation exposes the cache data arrays without accessing the bus.
 class CpuCache {
 public:
     explicit CpuCache(SystemBus& bus) noexcept;
     void reset() noexcept;
+    void set_isolation(bool enabled, bool instruction_cache) noexcept;
 
     [[nodiscard]] std::uint32_t fetch32(std::uint32_t physical_address);
     [[nodiscard]] std::uint8_t read8(std::uint32_t physical_address);
@@ -28,25 +29,31 @@ public:
 
 private:
     static constexpr std::size_t LineSize = 16;
-    static constexpr std::size_t InstructionLines = 1024; // 16 KiB R4300 instruction cache
-    static constexpr std::size_t DataLines = 512;        // 8 KiB R4300 data cache
+    static constexpr std::size_t InstructionLines = 1024;
+    static constexpr std::size_t DataLines = 512;
 
     struct Line {
         std::array<std::uint8_t, LineSize> bytes{};
         std::uint32_t tag{0};
         bool valid{false};
+        bool dirty{false};
     };
 
     SystemBus& bus_;
     std::array<Line, InstructionLines> instruction_{};
     std::array<Line, DataLines> data_{};
+    bool isolated_{false};
+    bool isolate_instruction_{false};
 
     template<std::size_t N>
-    [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address);
-    [[nodiscard]] Line& data_line(std::uint32_t address);
-    [[nodiscard]] std::uint8_t read_cached(std::array<Line, InstructionLines>& cache, std::uint32_t address);
+    [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address, bool fill);
     template<std::size_t N>
-    void invalidate(std::array<Line, N>& cache, std::uint32_t address) noexcept;
+    void writeback(Line& item) noexcept;
+    template<std::size_t N>
+    void invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
+    template<std::size_t N>
+    void index_invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
+    [[nodiscard]] std::uint8_t read_instruction_byte(std::uint32_t address);
 };
 
 } // namespace jumbo64::emulation
