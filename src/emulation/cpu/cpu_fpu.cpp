@@ -312,11 +312,15 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     } else {
         // CVT.S.W/L and CVT.D.W/L. Other operations with integer fmt are reserved.
         if (fn == 0x20u && fmt != 16u) {
-            const float value = static_cast<float>(input);
+            const float value = word
+                ? static_cast<float>(std::bit_cast<std::int32_t>(read_single(fs, fr)))
+                : static_cast<float>(std::bit_cast<std::int64_t>(read_double(fs, fr)));
             single_result = std::bit_cast<std::uint32_t>(value);
             writes_single = true;
         } else if (fn == 0x21u && fmt != 17u) {
-            const double value = static_cast<double>(input);
+            const double value = word
+                ? static_cast<double>(std::bit_cast<std::int32_t>(read_single(fs, fr)))
+                : static_cast<double>(std::bit_cast<std::int64_t>(read_double(fs, fr)));
             double_result = std::bit_cast<std::uint64_t>(value);
             writes_double = true;
         } else {
