@@ -65,6 +65,10 @@ std::uint32_t CpuCache::fetch32(std::uint32_t address) {
 }
 
 std::uint8_t CpuCache::read8(std::uint32_t address) {
+    if (isolated_ && isolate_instruction_) {
+        auto& item = line(instruction_, address, false);
+        return item.bytes[address & (LineSize - 1)];
+    }
     auto& item = line(data_, address, true);
     return item.bytes[address & (LineSize - 1)];
 }
@@ -79,7 +83,9 @@ std::uint64_t CpuCache::read64(std::uint32_t address) {
 }
 
 void CpuCache::write8(std::uint32_t address, std::uint8_t value) {
-    auto& item = line(data_, address, true);
+    auto& item = isolated_ && isolate_instruction_
+        ? line(instruction_, address, false)
+        : line(data_, address, true);
     item.bytes[address & (LineSize - 1)] = value;
     if (!isolated_) item.dirty = true;
 }
