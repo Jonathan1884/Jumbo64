@@ -25,6 +25,18 @@ COP1 now covers the VR4300 FPU register formats (16 paired FPRs with FR=0, 32 in
 
 The remaining work includes precise reservation invalidation from external DMA/bus masters, full interrupt controller integration, cycle-accurate bus/cache timing, and additional implementation-specific CPU details remain outstanding. The architecture-specific recompiler files are currently backend descriptors only; native code generation is disabled and the interpreter remains the sole execution engine. The code-cache component currently stores/invalidate basic-block metadata rather than generated host code. The CPU is not yet sufficient to boot commercial N64 software.
 
+## Reality Coprocessor (RCP)
+
+The RCP implementation is being brought up as separate hardware blocks rather than a monolithic device. The first block is the MIPS Interface (MI), mapped at physical `0x04300000`:
+
+- MI_MODE, MI_VERSION, MI_INTR and MI_INTR_MASK register window.
+- Six interrupt sources: SP, SI, AI, VI, PI and DP.
+- Write-one command semantics for setting and clearing individual interrupt masks.
+- Masked pending interrupts are aggregated onto VR4300 Cause.IP2.
+- Reset clears pending sources and masks.
+
+The MI register window and interrupt path are now connected to the N64 motherboard and CPU. The MI mode register is currently only a register latch; INIT/EBUS sequencing is not yet implemented. SP, DP, VI, AI, PI, RI and SI engines are still future RCP work. The next device milestones are the SP register/DMA interface and its RSP execution core, followed by DP/RDP and the remaining peripherals.
+
 ## Next CPU milestones
 
 1. Validate CP0/TLB behavior against external VR4300 test ROMs, including unusual page masks, ASIDs, invalid/modified faults and exception delay slots.
