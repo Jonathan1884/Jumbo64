@@ -5,42 +5,69 @@ namespace jumbo64::emulation {
 CpuCache::CpuCache(SystemBus& bus) noexcept : bus_(bus) { reset(); }
 
 void CpuCache::reset() noexcept {
-    for (auto& item : instruction_) item.valid = false;
-    for (auto& item : data_) item.valid = false;
+    for (auto& item : instruction_) item = {};
+    for (auto& item : data_) item = {};
+    isolated_ = false;
+    isolate_instruction_ = false;
+}
+
+void CpuCache::set_isolation(bool enabled, bool instruction_cache) noexcept {
+    isolated_ = enabled;
+    isolate_instruction_ = instruction_cache;
 }
 
 template<std::size_t N>
-CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address) {
+void CpuCache::writeback(Line& item) noexcept {
+    if (!item.valid || !item.dirty) return;
+    for (std::size_t i = 0; i < LineSize; ++i)
+        bus_.write8(item.tag + static_cast<std::uint32_t>(i), item.bytes[i]);
+    item.dirty = false;
+}
+
+template<std::size_t N>
+CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address, bool fill) {
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
     const auto index = (base / LineSize) % cache.size();
     auto& item = cache[index];
+    if (isolated_ && ((!std::is_same_v<std::remove_reference_t<decltype(cache)>, std::array<Line, InstructionLines>> && !isolate_instruction_) ||
+                      (std::is_same_v<std::remove_reference_t<decltype(cache)>, std::array<Line, InstructionLines>> && isolate_instruction_))) {
+        if (!item.valid) {
+            item.bytes.fill(0);
+            item.tag = base;
+            item.valid = true;
+            item.dirty = false;
+        }
+        return item;
+    }
     if (!item.valid || item.tag != base) {
-        for (std::size_t i = 0; i < LineSize; ++i)
-            item.bytes[i] = bus_.read8(base + static_cast<std::uint32_t>(i));
+        if constexpr (N == DataLines) writeback<DataLines>(item);
+        if (fill) {
+            for (std::size_t i = 0; i < LineSize; ++i)
+                item.bytes[i] = bus_.read8(base + static_cast<std::uint32_t>(i));
+        } else {
+            item.bytes.fill(0);
+        }
         item.tag = base;
         item.valid = true;
+        item.dirty = false;
     }
     return item;
 }
 
-CpuCache::Line& CpuCache::data_line(std::uint32_t address) {
-    return line(data_, address);
-}
-
-std::uint8_t CpuCache::read_cached(std::array<Line, InstructionLines>& cache, std::uint32_t address) {
-    auto& item = line(cache, address);
+std::uint8_t CpuCache::read_instruction_byte(std::uint32_t address) {
+    auto& item = line(instruction_, address, true);
     return item.bytes[address & (LineSize - 1)];
 }
 
 std::uint32_t CpuCache::fetch32(std::uint32_t address) {
-    return (static_cast<std::uint32_t>(read_cached(instruction_, address)) << 24) |
-           (static_cast<std::uint32_t>(read_cached(instruction_, address + 1)) << 16) |
-           (static_cast<std::uint32_t>(read_cached(instruction_, address + 2)) << 8) |
-           read_cached(instruction_, address + 3);
+    return (static_cast<std::uint32_t>(read_instruction_byte(address)) << 24) |
+           (static_cast<std::uint32_t>(read_instruction_byte(address + 1)) << 16) |
+           (static_cast<std::uint32_t>(read_instruction_byte(address + 2)) << 8) |
+           read_instruction_byte(address + 3);
 }
 
 std::uint8_t CpuCache::read8(std::uint32_t address) {
-    auto& item = data_line(address);
+    auto& item = line(data_, address, true);
     return item.bytes[address & (LineSize - 1)];
 }
 std::uint16_t CpuCache::read16(std::uint32_t address) {
@@ -53,17 +80,10 @@ std::uint64_t CpuCache::read64(std::uint32_t address) {
     return (static_cast<std::uint64_t>(read32(address)) << 32) | read32(address + 4);
 }
 
-template<std::size_t N>
-void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address) noexcept {
-    const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
-    const auto index = (base / LineSize) % cache.size();
-    if (cache[index].valid && cache[index].tag == base) cache[index].valid = false;
-}
-
 void CpuCache::write8(std::uint32_t address, std::uint8_t value) {
-    bus_.write8(address, value);
-    invalidate(data_, address);
-    invalidate(instruction_, address);
+    auto& item = line(data_, address, true);
+    item.bytes[address & (LineSize - 1)] = value;
+    if (!isolated_) item.dirty = true;
 }
 void CpuCache::write16(std::uint32_t address, std::uint16_t value) {
     write8(address, static_cast<std::uint8_t>(value >> 8));
@@ -78,14 +98,53 @@ void CpuCache::write64(std::uint32_t address, std::uint64_t value) {
     write32(address + 4, static_cast<std::uint32_t>(value));
 }
 
+template<std::size_t N>
+void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept {
+    const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
+    const auto index = (base / LineSize) % cache.size();
+    auto& item = cache[index];
+    if (item.valid && item.tag == base) {
+        if (writeback_first) {
+            if constexpr (N == DataLines) writeback<DataLines>(item);
+        }
+        item.valid = false;
+        item.dirty = false;
+    }
+}
+
+template<std::size_t N>
+void CpuCache::index_invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept {
+    const auto index = (address / LineSize) % cache.size();
+    auto& item = cache[index];
+    if (writeback_first) {
+        if constexpr (N == DataLines) writeback<DataLines>(item);
+    }
+    item.valid = false;
+    item.dirty = false;
+}
+
 void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
-    // R4300 CACHE operation field: I-index invalidate, D-index writeback/invalidate,
-    // and hit invalidate variants. This write-through model has no dirty lines.
     switch (operation & 0x1Fu) {
-    case 0x00: case 0x04: invalidate(instruction_, address); break;
-    case 0x01: case 0x05: invalidate(data_, address); break;
-    case 0x08: case 0x10: invalidate(instruction_, address); break;
-    case 0x09: case 0x11: invalidate(data_, address); break;
+    // Primary instruction-cache operations.
+    case 0x00: index_invalidate(instruction_, address, false); break; // Index invalidate
+    case 0x04: index_invalidate(instruction_, address, false); break; // Index load tag (tag array modeled as invalid)
+    case 0x10: invalidate(instruction_, address, false); break;       // Hit invalidate
+    case 0x14: { // Hit invalidate/fill
+        auto& item = line(instruction_, address, true);
+        (void)item;
+        break;
+    }
+    // Primary data-cache operations.
+    case 0x01: index_invalidate(data_, address, true); break; // Index writeback invalidate
+    case 0x05: index_invalidate(data_, address, false); break; // Index load tag
+    case 0x11: invalidate(data_, address, false); break; // Hit invalidate
+    case 0x15: invalidate(data_, address, true); break;  // Hit writeback invalidate
+    case 0x19: { // Hit writeback
+        auto& item = line(data_, address, false);
+        if (item.tag == (address & ~static_cast<std::uint32_t>(LineSize - 1)))
+            writeback<DataLines>(item);
+        break;
+    }
     default: break;
     }
 }
