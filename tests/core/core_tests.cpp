@@ -100,7 +100,7 @@ int main() {
     for (std::size_t i = 0; i < std::size(integer_program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), integer_program[i]);
     cpu.set_pc(virtual_code_base);
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 13; ++i)
         assert(cpu.step());
     assert(cpu.reg(3) == 42 && cpu.reg(4) == 0);
     assert(cpu.reg(5) == 0 && cpu.reg(6) == 6);
