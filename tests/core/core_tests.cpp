@@ -507,6 +507,18 @@ int main() {
     CHECK((cpu.cp0().cause() & (31ull << 2)) == (15ull << 2)); // ExcCode FPE
     CHECK(cpu.fpu().exception_enabled());
 
+    // CTC1 writing a pending enabled cause immediately enters the FPE handler.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22));
+    cpu.set_reg(1, (1ull << 16) | (1ull << 11)); // Invalid Cause + Invalid Enable.
+    const auto ctc1_pending = (0x11u << 26) | (0x06u << 21) | (1u << 16) | (31u << 11);
+    bus.write32(code_base, ctc1_pending);
+    cpu.set_pc(virtual_code_base);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
+    CHECK(((cpu.cp0().cause() >> 2) & 31u) == 15u);
+    CHECK((cpu.fpu().read_control(31) & (1u << 16)) != 0);
+
     // COP1 is unusable when Status.CU1 is clear.
     cpu.reset();
     cpu.cp0().write(12, 1ull << 22); // BEV, CU1 disabled.
@@ -622,6 +634,35 @@ int main() {
     CHECK(fpu.execute(unsupported, false));
     CHECK((fpu.read_control(31) & (1u << 17)) != 0);
     CHECK(fpu.exception_enabled());
+
+    // Quiet NaNs and denormal operands follow the VR4300 unimplemented-operation rules.
+    fpu.reset();
+    fpu.write_single(1, false, 0x7FC00000u); // Quiet NaN.
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(1.0f));
+    const auto compare_unordered = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                   (1u << 11) | 0x31u; // C.UN.S
+    CHECK(fpu.execute(compare_unordered, false));
+    CHECK(fpu.condition());
+    CHECK((fpu.read_control(31) & (1u << 17)) == 0);
+    const auto compare_ordered_less = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                      (1u << 11) | 0x34u; // C.OLT.S
+    CHECK(fpu.execute(compare_ordered_less, false));
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 17)) == 0);
+
+    fpu.reset();
+    fpu.write_single(1, false, 1u); // Denormal source.
+    fpu.write_single(2, false, 0u);
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    CHECK(fpu.execute(add_subnormal, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+    CHECK(fpu.read_single(3, false) == 0xDEADBEEFu);
+
+    // Integer conversion overflow is an unimplemented operation on the VR4300.
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2147483648.0f));
+    CHECK(fpu.execute(cvt_w_s, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
