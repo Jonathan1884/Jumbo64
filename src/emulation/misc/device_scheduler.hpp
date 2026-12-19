@@ -3,21 +3,27 @@
 #include <cstdint>
 #include <functional>
 #include <queue>
+#include <unordered_set>
 #include <vector>
 
 namespace jumbo64::emulation {
 
-// Deterministic master-clock timeline. Callbacks execute in timestamp order;
-// equal-time events retain insertion order.
+// Deterministic master-clock timeline. N64 CPU and RCP clock periods are
+// represented as integer master ticks: 2 ticks per VR4300 cycle, 3 per RCP cycle.
 class DeviceScheduler {
 public:
     using Tick = std::uint64_t;
     using EventId = std::uint64_t;
     using Callback = std::function<void()>;
 
+    static constexpr Tick CpuCycleTicks = 2;
+    static constexpr Tick RcpCycleTicks = 3;
+
     [[nodiscard]] Tick now() const noexcept { return now_; }
     [[nodiscard]] EventId schedule_at(Tick timestamp, Callback callback);
     [[nodiscard]] EventId schedule_after(Tick delay, Callback callback);
+    [[nodiscard]] EventId schedule_after_cpu_cycles(Tick cycles, Callback callback);
+    [[nodiscard]] EventId schedule_after_rcp_cycles(Tick cycles, Callback callback);
     bool cancel(EventId id);
     void run_until(Tick target);
     void reset() noexcept;
@@ -40,7 +46,8 @@ private:
     EventId next_id_{1};
     std::uint64_t next_sequence_{0};
     std::priority_queue<Event, std::vector<Event>, Later> events_;
-    std::vector<EventId> cancelled_;
+    std::unordered_set<EventId> pending_;
+    std::unordered_set<EventId> cancelled_;
 };
 
 } // namespace jumbo64::emulation
