@@ -237,8 +237,35 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
         break;
     case 0x2B: write32_dmem(effective, b); break;
     case 0x12:
-        if (rs >= 16u) execute_vector(instruction);
-        else unsupported(); // COP2 scalar transfers are added with the vector register interface.
+        if (rs >= 16u) {
+            execute_vector(instruction);
+        } else {
+            const auto vector_reg = static_cast<std::uint8_t>(rd);
+            const auto element = static_cast<std::uint8_t>((instruction >> 7) & 15u);
+            switch (rs) {
+            case 0x00: // MFC2
+                set_reg(static_cast<std::uint8_t>(rt), static_cast<std::uint32_t>(
+                    static_cast<std::int32_t>(std::bit_cast<std::int16_t>(read_vector_bytes(vector_reg, element)))));
+                break;
+            case 0x02: { // CFC2
+                const auto control = vector_reg == 0u ? vco_ : vector_reg == 1u ? vcc_ :
+                                     vector_reg == 2u ? vce_ : 0u;
+                set_reg(static_cast<std::uint8_t>(rt), static_cast<std::uint32_t>(
+                    static_cast<std::int32_t>(static_cast<std::int16_t>(control))));
+                break;
+            }
+            case 0x04: // MTC2
+                write_vector_bytes(vector_reg, element, static_cast<std::uint16_t>(b));
+                break;
+            case 0x06: // CTC2
+                if (vector_reg == 0u) vco_ = static_cast<std::uint16_t>(b);
+                else if (vector_reg == 1u) vcc_ = static_cast<std::uint16_t>(b);
+                else if (vector_reg == 2u) vce_ = static_cast<std::uint8_t>(b);
+                else unsupported();
+                break;
+            default: unsupported(); break;
+            }
+        }
         break;
     default: unsupported(); break;
     }
