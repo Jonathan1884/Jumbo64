@@ -32,6 +32,7 @@ private:
     DmemRead dmem_read_;
     FullSyncCallback full_sync_;
     std::array<std::uint32_t, 8> registers_{};
+    std::uint32_t status_{};
     std::uint32_t current_{};
     std::uint32_t color_image_address_{};
     std::uint32_t color_image_width_{320};
