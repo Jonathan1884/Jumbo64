@@ -52,7 +52,7 @@ private:
     bool next_is_delay_slot_{false};
 
     [[nodiscard]] bool translate(std::uint64_t address, CpuRegisters::Access access,
-                                 std::uint32_t& physical);
+                                 std::uint32_t& physical, bool* cacheable = nullptr);
     [[nodiscard]] bool load(std::uint64_t address, unsigned width, std::uint64_t& value,
                             bool sign_extend);
     [[nodiscard]] bool store(std::uint64_t address, unsigned width, std::uint64_t value);
