@@ -12,6 +12,7 @@ option(JUMBO64_BUILD_APP "Build the Jumbo64 Qt application" ON)
 option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
+    src/emulation/cpu/cpu.cpp
     src/emulation/emulator.cpp
     src/emulation/n64.cpp
     src/emulation/memory/memory_map.cpp
