@@ -2,8 +2,10 @@
 #include "cpu/cpu_call_stack.hpp"
 #include "cpu/cpu_code_cache.hpp"
 #include "cpu/cpu_disasm.hpp"
+#include "cpu/cpu_fpu.hpp"
 #include "cpu/cpu_recompiler.hpp"
 
+#include <bit>
 #include <cstdint>
 #include <iterator>
 #include <iostream>
@@ -488,6 +490,25 @@ int main() {
 
     emulator.shutdown();
     CHECK(!emulator.is_initialized());
+
+    // VR4300 COP1 register formats, arithmetic and condition-code comparisons.
+    CpuFpu fpu;
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(1.5f));
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(2.25f));
+    const auto cop1_add_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                            (1u << 11) | (3u << 6) | 0x00u;
+    CHECK(fpu.execute(cop1_add_s, false));
+    CHECK(std::bit_cast<float>(fpu.read_single(3, false)) == 3.75f);
+    const auto cop1_cmp_lt_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                               (1u << 11) | 0x32u;
+    CHECK(fpu.execute(cop1_cmp_lt_s, false));
+    CHECK(fpu.condition());
+    fpu.write_double(4, false, std::bit_cast<std::uint64_t>(12.5));
+    CHECK(std::bit_cast<double>(fpu.read_double(4, false)) == 12.5);
+    fpu.write_control(31, 1u << 24); // Flush/subnormal mode control bit is writable.
+    CHECK((fpu.read_control(31) & (1u << 24)) != 0);
+    CHECK(fpu.read_control(0) != 0 && fpu.read_control(1) == 0);
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
