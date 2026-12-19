@@ -112,6 +112,11 @@ public:
         form->addRow(tr("Test executable:"), executable_row);
         form->addRow(tr("Cartridge / test ROM:"), rom_row);
         root->addLayout(form);
+        auto* hint = new QLabel(
+            tr("The selected ROM path is passed to the test executable as its first argument. "
+               "Use a ROM-aware test runner to execute cartridge tests."), this);
+        hint->setWordWrap(true);
+        root->addWidget(hint);
 
         output_ = new QPlainTextEdit(this);
         output_->setReadOnly(true);
