@@ -27,8 +27,8 @@ public:
 
 private:
     static constexpr std::size_t LineSize = 16;
-    static constexpr std::size_t InstructionLines = 512; // 8 KiB model
-    static constexpr std::size_t DataLines = 512;        // 8 KiB model
+    static constexpr std::size_t InstructionLines = 1024; // 16 KiB R4300 instruction cache
+    static constexpr std::size_t DataLines = 512;        // 8 KiB R4300 data cache
 
     struct Line {
         std::array<std::uint8_t, LineSize> bytes{};
@@ -40,10 +40,12 @@ private:
     std::array<Line, InstructionLines> instruction_{};
     std::array<Line, DataLines> data_{};
 
-    [[nodiscard]] Line& line(std::array<Line, InstructionLines>& cache, std::uint32_t address);
+    template<std::size_t N>
+    [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address);
     [[nodiscard]] Line& data_line(std::uint32_t address);
     [[nodiscard]] std::uint8_t read_cached(std::array<Line, InstructionLines>& cache, std::uint32_t address);
-    void invalidate(std::array<Line, InstructionLines>& cache, std::uint32_t address) noexcept;
+    template<std::size_t N>
+    void invalidate(std::array<Line, N>& cache, std::uint32_t address) noexcept;
 };
 
 } // namespace jumbo64::emulation
