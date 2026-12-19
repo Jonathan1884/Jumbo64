@@ -70,7 +70,7 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
     // 64-bit GPRs. kseg0/kseg1 bypass the TLB; kuseg/ksseg/kseg3 use it.
     const auto upper = address >> 32;
     const auto low = static_cast<std::uint32_t>(address);
-    const bool sign_extended_32 = upper == 0 || upper == 0xFFFFFFFFull;
+    const bool sign_extended_32 = upper == ((low & 0x80000000u) ? 0xFFFFFFFFull : 0ull);
     if (sign_extended_32) {
         const auto segment = low >> 29;
         if (segment == 4u || segment == 5u)
@@ -94,7 +94,7 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         const auto vpn_mask = ~mask;
         if ((address & vpn_mask) != (entry.entry_hi & vpn_mask)) continue;
         if ((entry.entry_hi & 0xFFull) != asid_value &&
-            (entry.entry_lo0 & EntryLoGlobal) == 0) continue;
+            ((entry.entry_lo0 & EntryLoGlobal) == 0 || (entry.entry_lo1 & EntryLoGlobal) == 0)) continue;
 
         const auto page_size = ((mask + 1u) >> 1);
         const auto odd = (address & page_size) != 0;
@@ -103,7 +103,8 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         if (access == Access::Write && (lo & EntryLoDirty) == 0)
             return {Translation::Modified, 0};
         const auto offset_mask = page_size - 1u;
-        const auto pfn = (lo & EntryLoPfnMask) >> 6;
+        auto pfn = (lo & EntryLoPfnMask) >> 6;
+        pfn &= ~((page_size >> 12) - 1u);
         const auto physical = static_cast<std::uint32_t>((pfn << 12) | (address & offset_mask));
         return {Translation::Success, physical};
     }
@@ -119,7 +120,7 @@ void CpuRegisters::enter_exception(std::uint8_t code, std::uint64_t fault_pc,
     }
     cp0_[13] = (cp0_[13] & ~CauseExcCodeMask) | ((static_cast<std::uint64_t>(code) & 0x1Fu) << 2);
     cp0_[12] |= 2u;
-    if (code == 2u || code == 3u || code == 1u) set_bad_vaddr(bad_vaddr);
+    if (code >= 1u && code <= 5u) set_bad_vaddr(bad_vaddr);
     exception_in_delay_slot_ = in_delay_slot;
 }
 
