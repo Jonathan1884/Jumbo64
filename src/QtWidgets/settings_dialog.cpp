@@ -89,6 +89,14 @@ QStringList xinput_devices() {
     return names;
 }
 
+QStringList controller_device_names() {
+    QStringList names{QStringLiteral("Auto detect"), QStringLiteral("Keyboard + Mouse")};
+    names.append(xinput_devices());
+    names.append({QStringLiteral("DirectInput (backend pending)"),
+                  QStringLiteral("SDL Game Controller (backend pending)")});
+    return names;
+}
+
 QWidget* page_with_layout(QVBoxLayout*& layout) {
     auto* page = new QWidget;
     layout = new QVBoxLayout(page);
@@ -334,9 +342,7 @@ QWidget* controller_page(int port, QWidget* parent = nullptr) {
     root->addWidget(enabled);
     auto* deviceRow = new QFormLayout;
     auto* device = combo(QStringLiteral("controller/%1/device").arg(port),
-        QStringList({"Auto detect", "Keyboard + Mouse"} + xinput_devices() +
-                    QStringList({"DirectInput (not available)", "SDL Game Controller (not available)"})),
-        "Auto detect", page);
+        controller_device_names(), "Auto detect", page);
     deviceRow->addRow(QObject::tr("Device"), device);
     root->addLayout(deviceRow);
 
