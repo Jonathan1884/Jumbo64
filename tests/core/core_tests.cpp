@@ -278,14 +278,8 @@ int main() {
     auto even_page = tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read);
     auto odd_page = tlb_validation.translate(0x00401123u, CpuRegisters::Access::Read);
     CHECK(even_page.status == CpuRegisters::Translation::Success && even_page.physical_address == 0x3123u);
-    std::cerr << "Odd page status: "
-          << static_cast<unsigned>(odd_page.status)
-          << ", physical address: 0x"
-          << std::hex << odd_page.physical_address
-          << std::dec << '\n';
-
-CHECK(odd_page.status == CpuRegisters::Translation::Success &&
-      odd_page.physical_address == 0x4123u);
+    CHECK(odd_page.status == CpuRegisters::Translation::Success &&
+          odd_page.physical_address == 0x4123u);
     CHECK(tlb_validation.translate(0x00404123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
     tlb_validation.write(10, 0x00400022u);
     CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
@@ -298,11 +292,11 @@ CHECK(odd_page.status == CpuRegisters::Translation::Success &&
     CHECK(tlb_validation.read(10) == 0x00400011u);
     CHECK(tlb_validation.read(2) == 0xC6u && tlb_validation.read(3) == 0x106u);
 
-    tlb_validation.write(2, 0x000000C5u); // Valid, but not dirty
+    tlb_validation.write(2, 0x000000C2u); // Valid, not dirty, ASID-specific
     tlb_validation.tlb_write_indexed();
     CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
     CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Write).status == CpuRegisters::Translation::Modified);
-    tlb_validation.write(2, 0x000000C1u); // Dirty, but invalid
+    tlb_validation.write(2, 0x000000C4u); // Dirty, invalid, ASID-specific
     tlb_validation.tlb_write_indexed();
     CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Invalid);
 
