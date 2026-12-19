@@ -87,6 +87,9 @@ if(JUMBO64_BUILD_APP)
     )
     target_include_directories(Jumbo64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/QtWidgets")
     target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
+    if(WIN32)
+        target_link_libraries(Jumbo64 PRIVATE xinput9_1_0 dxgi)
+    endif()
     target_compile_definitions(Jumbo64 PRIVATE
         JUMBO64_VERSION="0.1.10"
     )
