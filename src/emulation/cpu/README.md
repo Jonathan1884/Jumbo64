@@ -35,7 +35,7 @@ The RCP implementation is being brought up as separate hardware blocks rather th
 - Masked pending interrupts are aggregated onto VR4300 Cause.IP2.
 - Reset clears pending sources and masks.
 
-The MI register window and interrupt path are now connected to the N64 motherboard and CPU. The MI mode register is currently only a register latch; INIT/EBUS sequencing is not yet implemented. SP, DP, VI, AI, PI, RI and SI engines are still future RCP work. The next device milestones are the SP register/DMA interface and its RSP execution core, followed by DP/RDP and the remaining peripherals.
+The MI register window and interrupt path are connected to the N64 motherboard and CPU. The MI mode register is currently only a register latch; INIT/EBUS sequencing is not yet implemented. The Signal Processor now maps 8 KiB of local DMEM/IMEM, SP DMA registers, SP_STATUS command handling, the SP_PC register, and the RSP scalar core. RSP scalar execution includes common integer, branch, load/store, COP0 transfer and BREAK instructions. The vector register file and accumulator storage exist, but COP2 vector arithmetic is not implemented yet; encountering COP2 currently halts the RSP as unsupported. SP DMA is synchronous in this first pass and does not yet model cycle timing or arbitration. DP/RDP, VI, AI, PI, RI and SI remain future RCP work.
 
 ## Next CPU milestones
 
