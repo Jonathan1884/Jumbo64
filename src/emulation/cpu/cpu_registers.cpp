@@ -84,19 +84,17 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
     const bool sign_extended_32 = upper == 0 || upper == 0xFFFFFFFFull;
     if (sign_extended_32) {
         const auto segment = low >> 29;
+        // User mode can access only kuseg. Supervisor mode can also access
+        // ksseg/kseg2, while kseg0/kseg1/kseg3 remain kernel-only.
+        const auto ksu = (cp0_[12] >> 3) & 3u;
+        if (ksu == 1u && segment >= 4u)
+            return {Translation::AddressError, 0};
+        if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
+            return {Translation::AddressError, 0};
         if (segment == 4u)
             return {Translation::Success, low & 0x1FFFFFFFu, true};
         if (segment == 5u)
             return {Translation::Success, low & 0x1FFFFFFFu, false};
-        if (segment == 0u || segment == 1u || segment == 2u || segment == 3u || segment == 6u || segment == 7u) {
-            // User mode cannot access kernel segments. KSU=2 is supervisor,
-            // KSU=1 is user; kernel mode is KSU=0.
-            const auto ksu = (cp0_[12] >> 3) & 3u;
-            if (ksu == 1u && segment >= 4u)
-                return {Translation::AddressError, 0};
-            if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
-                return {Translation::AddressError, 0};
-        }
     } else {
         return {Translation::AddressError, 0};
     }
