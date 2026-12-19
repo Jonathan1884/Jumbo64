@@ -25,23 +25,33 @@ void CpuRegisters::reset() noexcept {
     exception_in_delay_slot_ = false;
 }
 
+void CpuRegisters::tick() noexcept {
+    cp0_[9] = static_cast<std::uint32_t>(cp0_[9] + 1u);
+    if (cp0_[9] == static_cast<std::uint32_t>(cp0_[11]))
+        cp0_[13] |= 1ull << 15;
+    const auto wired = static_cast<std::uint32_t>(cp0_[6] & 31u);
+    random_ = random_ <= wired ? 31u : random_ - 1u;
+}
+
 std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
+    if (index == 1) return random_;
     return index < cp0_.size() ? cp0_[index] : 0;
 }
 
 void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     if (index >= cp0_.size()) return;
     switch (index) {
-    case 0: case 1: case 6: case 8: case 15: case 16: case 17: case 18: case 19:
+    case 0: case 1: case 8: case 15: case 16: case 17: case 18: case 19:
         return;
+    case 6: cp0_[6] = value & 31u; random_ = 31; break;
     case 9: // Count
-        cp0_[9] = value;
+        cp0_[9] = static_cast<std::uint32_t>(value);
         break;
     case 10: // EntryHi
         cp0_[10] = value;
         break;
     case 11: // Compare also clears timer interrupt pending
-        cp0_[11] = value;
+        cp0_[11] = static_cast<std::uint32_t>(value);
         cp0_[13] &= ~(1ull << 15);
         break;
     case 12: // Status
