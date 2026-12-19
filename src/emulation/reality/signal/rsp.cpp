@@ -16,7 +16,8 @@ void Rsp::reset() noexcept {
     gpr_.fill(0);
     for (auto& reg : vr_) reg.fill(0);
     accumulator_.fill(0);
-    vco_ = 0;
+    vco_ = vcc_ = 0;
+    vce_ = 0;
     dmem_.fill(0);
     imem_.fill(0);
     hi_ = lo_ = 0;
@@ -241,6 +242,32 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
         break;
     default: unsupported(); break;
     }
+}
+
+
+std::uint16_t Rsp::read_vector_bytes(std::uint8_t reg_index, std::uint8_t byte_offset) const noexcept {
+    const auto& lanes = vr_[reg_index & 31u];
+    const auto first = static_cast<std::uint8_t>(byte_offset & 15u);
+    const auto second = static_cast<std::uint8_t>((first + 1u) & 15u);
+    const auto read_byte = [&lanes](std::uint8_t index) {
+        const auto lane = static_cast<std::uint8_t>(index >> 1);
+        return static_cast<std::uint8_t>((index & 1u) == 0 ? lanes[lane] >> 8 : lanes[lane]);
+    };
+    return static_cast<std::uint16_t>((static_cast<std::uint16_t>(read_byte(first)) << 8) | read_byte(second));
+}
+
+void Rsp::write_vector_bytes(std::uint8_t reg_index, std::uint8_t byte_offset, std::uint16_t value) noexcept {
+    auto& lanes = vr_[reg_index & 31u];
+    const auto write_byte = [&lanes](std::uint8_t index, std::uint8_t byte) {
+        const auto lane = static_cast<std::uint8_t>(index >> 1);
+        if ((index & 1u) == 0)
+            lanes[lane] = static_cast<std::uint16_t>((lanes[lane] & 0x00FFu) | (static_cast<std::uint16_t>(byte) << 8));
+        else
+            lanes[lane] = static_cast<std::uint16_t>((lanes[lane] & 0xFF00u) | byte);
+    };
+    const auto first = static_cast<std::uint8_t>(byte_offset & 15u);
+    write_byte(first, static_cast<std::uint8_t>(value >> 8));
+    write_byte(static_cast<std::uint8_t>((first + 1u) & 15u), static_cast<std::uint8_t>(value));
 }
 
 void Rsp::execute_vector(std::uint32_t instruction) {
