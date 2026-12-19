@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <limits>
 
-#pragma STDC FENV_ACCESS ON
-
 namespace jumbo64::emulation {
 namespace {
 constexpr std::uint32_t FsBit = 1u << 24;
@@ -269,7 +267,7 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
             }
             writes_integer = true;
             integer_width = width;
-        } else if (fn == 0x20u || fn == 0x21u) {
+        } else if ((fn == 0x20u && !single) || (fn == 0x21u && !dbl)) {
             if (fn == 0x20u) {
                 const float value = static_cast<float>(input);
                 single_result = std::bit_cast<std::uint32_t>(value);
