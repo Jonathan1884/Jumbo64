@@ -29,3 +29,10 @@ FullSync asserts the MI DP interrupt. Triangle commands are length-decoded and c
 5. A live game window, input integration and frame pacing.
 
 The current implementation is a bring-up scaffold. It should not be described as SM64-compatible yet.
+## Signal Processor and RSP foundation
+
+The Signal Processor is mapped at the SP local-memory, register, and PC windows. It provides 4 KiB DMEM, 4 KiB IMEM, SP DMA, status/semaphore behavior, a scalar RSP interpreter, and an initial vector ALU implementation. SP DMA is synchronous for now, and the RSP instruction set and cycle timing are incomplete.
+
+## Peripheral Interface (PIF) bring-up
+
+The PIF address window is mapped at `0x1FC00000`. The current `IoInterface` device exposes the writable 64-byte PIF RAM at offset `0x7C0`, resets it with the console, and returns open-bus-style `0xFF` for the unavailable PIF ROM portion. This is only a memory-window scaffold: CIC challenge/response, Joybus command parsing, controller pak/rumble protocols, and authentic IPL boot are not implemented yet.
