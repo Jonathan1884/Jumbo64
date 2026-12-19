@@ -3,6 +3,7 @@
 #include "../memory/system_bus.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace jumbo64::emulation {
