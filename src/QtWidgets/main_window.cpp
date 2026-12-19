@@ -37,6 +37,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QTextCursor>
 #include <QStringList>
 
 namespace jumbo64::ui {
@@ -95,27 +96,21 @@ public:
         resize(720, 480);
 
         auto* root = new QVBoxLayout(this);
-        auto* form = new QFormLayout;
-        executable_ = new QLineEdit(default_test_executable());
-        rom_ = new QLineEdit;
-        auto* executable_row = new QWidget(this);
-        auto* executable_layout = new QHBoxLayout(executable_row);
-        executable_layout->setContentsMargins(0, 0, 0, 0);
-        auto* executable_browse = new QPushButton(tr("Browse..."), executable_row);
-        executable_layout->addWidget(executable_);
-        executable_layout->addWidget(executable_browse);
-        auto* rom_row = new QWidget(this);
-        auto* rom_layout = new QHBoxLayout(rom_row);
-        rom_layout->setContentsMargins(0, 0, 0, 0);
-        auto* rom_browse = new QPushButton(tr("Browse..."), rom_row);
-        rom_layout->addWidget(rom_);
-        rom_layout->addWidget(rom_browse);
-        form->addRow(tr("Test executable:"), executable_row);
-        form->addRow(tr("Cartridge / test ROM:"), rom_row);
-        root->addLayout(form);
+        auto* selection = new QFormLayout;
+        selected_file_ = new QLineEdit(default_test_executable(), this);
+        auto* file_row = new QWidget(this);
+        auto* file_layout = new QHBoxLayout(file_row);
+        file_layout->setContentsMargins(0, 0, 0, 0);
+        auto* browse = new QPushButton(tr("Browse..."), file_row);
+        file_layout->addWidget(selected_file_, 1);
+        file_layout->addWidget(browse);
+        selection->addRow(tr("ROM / test executable:"), file_row);
+        root->addLayout(selection);
+
         auto* hint = new QLabel(
-            tr("The selected ROM path is passed to the test executable as its first argument. "
-               "Use a ROM-aware test runner to execute cartridge tests."), this);
+            tr("Choose one Nintendo 64 cartridge image (.z64, .v64, .n64, .ndd, .d64) "
+               "or a test executable (.exe). Executables are launched directly. "
+               "Cartridge execution will be connected when the emulator can boot games."), this);
         hint->setWordWrap(true);
         root->addWidget(hint);
 
@@ -139,23 +134,22 @@ public:
             if (QFileInfo::exists(log_path()))
                 QDesktopServices::openUrl(QUrl::fromLocalFile(log_path()));
         });
-        connect(executable_browse, &QPushButton::clicked, this, [this] {
-            const auto path = QFileDialog::getOpenFileName(this, tr("Choose Test Executable"), executable_->text());
-            if (!path.isEmpty()) executable_->setText(path);
-        });
-        connect(rom_browse, &QPushButton::clicked, this, [this] {
+        connect(browse, &QPushButton::clicked, this, [this] {
+#ifdef Q_OS_WIN
+            const QString filters = tr("N64 cartridges and test executables (*.z64 *.v64 *.n64 *.ndd *.d64 *.exe);;Nintendo 64 cartridges (*.z64 *.v64 *.n64 *.ndd *.d64);;Executables (*.exe);;All files (*)");
+#else
+            const QString filters = tr("Nintendo 64 cartridges (*.z64 *.v64 *.n64 *.ndd *.d64);;Test executables (*);;All files (*)");
+#endif
             const auto path = QFileDialog::getOpenFileName(
-                this, tr("Choose Cartridge / Test ROM"), rom_->text(),
-                tr("Nintendo 64 images (*.z64 *.v64 *.n64 *.ndd *.d64);;All files (*)"));
-            if (!path.isEmpty()) rom_->setText(path);
+                this, tr("Choose ROM or Test Executable"), selected_file_->text(), filters);
+            if (!path.isEmpty()) selected_file_->setText(path);
         });
         connect(test, &QPushButton::clicked, this, [this] { run_test(); });
         open_log_->setEnabled(QFileInfo::exists(log_path()));
     }
 
 private:
-    QLineEdit* executable_{};
-    QLineEdit* rom_{};
+    QLineEdit* selected_file_{};
     QPlainTextEdit* output_{};
     QPushButton* open_log_{};
 
@@ -183,61 +177,79 @@ private:
     }
 
     void run_test() {
-        const QString program = QFileInfo(executable_->text().trimmed()).absoluteFilePath();
-        const QString cartridge = rom_->text().trimmed();
-        QStringList arguments;
-        if (!cartridge.isEmpty()) arguments.push_back(QFileInfo(cartridge).absoluteFilePath());
+        const QString selected = QFileInfo(selected_file_->text().trimmed()).absoluteFilePath();
+        const QString suffix = QFileInfo(selected).suffix().toLower();
+        const bool is_rom = suffix == QStringLiteral("z64") || suffix == QStringLiteral("v64") ||
+                            suffix == QStringLiteral("n64") || suffix == QStringLiteral("ndd") ||
+                            suffix == QStringLiteral("d64");
+        const bool is_executable = suffix == QStringLiteral("exe") ||
+                                   (QFileInfo(selected).isExecutable() && QFileInfo(selected).isFile());
 
         output_->clear();
-        output_->appendPlainText(tr("Executable: %1").arg(program));
-        if (!cartridge.isEmpty())
-            output_->appendPlainText(tr("Cartridge argument: %1").arg(QFileInfo(cartridge).absoluteFilePath()));
-        output_->appendPlainText(tr("\nRunning test..."));
+        output_->appendPlainText(tr("Selected file: %1").arg(selected));
 
-        QString report;
-        report += QStringLiteral("Jumbo64 test run - %1\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
-        report += QStringLiteral("Executable: %1\n").arg(program);
-        report += QStringLiteral("Arguments: %1\n\n").arg(arguments.join(QLatin1Char(' ')));
-
-        if (!QFileInfo(program).isFile()) {
-            report += QStringLiteral("ERROR: Test executable was not found. Build the test target or select an executable.\n");
-            output_->appendPlainText(tr("ERROR: Test executable was not found."));
+        QString report = QStringLiteral("Jumbo64 test run - %1\nSelected file: %2\n")
+                             .arg(QDateTime::currentDateTime().toString(Qt::ISODate), selected);
+        if (!QFileInfo(selected).isFile()) {
+            report += QStringLiteral("ERROR: Selected file does not exist.\n");
+            output_->appendPlainText(tr("ERROR: Selected file does not exist."));
             save_log(report);
             return;
         }
 
+        if (is_rom) {
+            report += QStringLiteral("NOT RUN: Cartridge execution is not implemented yet.\n");
+            output_->appendPlainText(tr("This is a valid cartridge selection, but Jumbo64 cannot boot N64 games yet. The ROM was not executed."));
+            save_log(report);
+            return;
+        }
+
+        if (!is_executable) {
+            report += QStringLiteral("NOT RUN: Choose an N64 cartridge image or a test executable.\n");
+            output_->appendPlainText(tr("Unsupported file type. Choose an N64 cartridge image or a test executable."));
+            save_log(report);
+            return;
+        }
+
+        report += QStringLiteral("Executable: %1\n\n").arg(selected);
+        output_->appendPlainText(tr("Running executable..."));
         QProcess process;
-        process.setProgram(program);
-        process.setArguments(arguments);
-        process.setWorkingDirectory(QFileInfo(program).absolutePath());
+        process.setProgram(selected);
+        process.setWorkingDirectory(QFileInfo(selected).absolutePath());
+        process.setProcessChannelMode(QProcess::MergedChannels);
         process.start();
         if (!process.waitForStarted(5000)) {
             report += QStringLiteral("ERROR: %1\n").arg(process.errorString());
-            output_->appendPlainText(tr("Could not start process: %1").arg(process.errorString()));
-            save_log(report);
-            return;
-        }
-        if (!process.waitForFinished(-1)) {
-            process.kill();
-            process.waitForFinished();
-            report += QStringLiteral("ERROR: Test process did not finish: %1\n").arg(process.errorString());
-            output_->appendPlainText(tr("Test process failed: %1").arg(process.errorString()));
+            output_->appendPlainText(tr("Could not start executable: %1").arg(process.errorString()));
             save_log(report);
             return;
         }
 
-        const QString standard_output = QString::fromLocal8Bit(process.readAllStandardOutput());
-        const QString standard_error = QString::fromLocal8Bit(process.readAllStandardError());
-        report += QStringLiteral("--- Standard output ---\n") + standard_output +
-                  QStringLiteral("\n--- Standard error ---\n") + standard_error;
+        while (process.state() != QProcess::NotRunning) {
+            process.waitForReadyRead(100);
+            const QByteArray chunk = process.readAll();
+            if (!chunk.isEmpty()) {
+                const QString text = QString::fromLocal8Bit(chunk);
+                output_->moveCursor(QTextCursor::End);
+                output_->insertPlainText(text);
+                report += text;
+                QCoreApplication::processEvents();
+            }
+        }
+        const QByteArray remaining = process.readAll();
+        if (!remaining.isEmpty()) {
+            const QString text = QString::fromLocal8Bit(remaining);
+            output_->moveCursor(QTextCursor::End);
+            output_->insertPlainText(text);
+            report += text;
+        }
+
         const bool passed = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
         report += QStringLiteral("\n\nResult: %1 (exit code %2)\n")
                       .arg(passed ? QStringLiteral("PASS") : QStringLiteral("FAIL"))
                       .arg(process.exitCode());
-        output_->appendPlainText(standard_output);
-        if (!standard_error.isEmpty()) output_->appendPlainText(standard_error);
-        output_->appendPlainText(passed ? tr("\nPASS - test executable returned exit code 0.")
-                                        : tr("\nFAIL - test executable returned a non-zero exit code."));
+        output_->appendPlainText(passed ? tr("\nPASS - executable returned exit code 0.")
+                                        : tr("\nFAIL - executable returned a non-zero exit code."));
         save_log(report);
     }
 
@@ -255,7 +267,6 @@ private:
         }
     }
 };
-
 
 } // namespace
 
