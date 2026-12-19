@@ -392,7 +392,6 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         next_pc_ = target; next_is_delay_slot_ = true;
         break;
     }
-        break;
     case 0x04: if (lhs == rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
     case 0x05: if (lhs != rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
     case 0x06:
