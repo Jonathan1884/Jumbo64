@@ -1,0 +1,19 @@
+# Linux ARM hard-float (armhf) cross toolchain.
+#
+# Required host packages: arm-linux-gnueabihf-g++
+# Optional sysroot: set JUMBO64_ARMHF_SYSROOT before configuring.
+
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+
+set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+
+if(DEFINED ENV{JUMBO64_ARMHF_SYSROOT} AND NOT "$ENV{JUMBO64_ARMHF_SYSROOT}" STREQUAL "")
+    set(CMAKE_SYSROOT "$ENV{JUMBO64_ARMHF_SYSROOT}")
+    set(CMAKE_FIND_ROOT_PATH "${CMAKE_SYSROOT}")
+endif()
+
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
