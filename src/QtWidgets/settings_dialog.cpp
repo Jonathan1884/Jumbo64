@@ -2,16 +2,20 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
-#include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QInputDialog>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QHeaderView>
+#include <QMenu>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
@@ -24,21 +28,20 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWidget>
-#include <QPainter>
-#include <QPixmap>
-#include <QContextMenuEvent>
-#include <QMenu>
 #include <QDir>
-#include <QFileDialog>
 #include <QStandardPaths>
-#include <QFileInfo>
-#include <QCoreApplication>
-#include <QDesktopServices>
 #include <QUrl>
-#include <QColor>
-#include <QPen>
-#include <QRectF>
+#include <QPixmap>
+#include <QKeyEvent>
+#include <QTimer>
+#include <QOperatingSystemVersion>
 #include <algorithm>
+
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#include <Xinput.h>
+#endif
 
 namespace jumbo64::ui {
 namespace {
@@ -56,8 +59,6 @@ QComboBox* combo(const QString& key, const QStringList& values,
     auto* widget = new QComboBox(parent);
     widget->setObjectName(key);
     widget->addItems(values);
-    const int index = widget->findText(fallback);
-    widget->setCurrentIndex(index >= 0 ? index : 0);
     QSettings settings;
     widget->setCurrentText(settings.value(QStringLiteral("settings/") + key, fallback).toString());
     return widget;
@@ -71,26 +72,59 @@ QCheckBox* check(const QString& key, const QString& label, bool fallback, QWidge
     return widget;
 }
 
-QSpinBox* spin(const QString& key, int minimum, int maximum, int fallback,
-               const QString& suffix, QWidget* parent) {
-    auto* widget = new QSpinBox(parent);
-    widget->setObjectName(key);
-    widget->setRange(minimum, maximum);
-    widget->setValue(fallback);
-    widget->setSuffix(suffix);
+QWidget* percent_slider(const QString& key, int minimum, int maximum, int fallback,
+                        const QString& description, QWidget* parent) {
+    auto* holder = new QWidget(parent);
+    auto* row = new QHBoxLayout(holder);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* control = new QSlider(Qt::Horizontal, holder);
+    control->setObjectName(key);
+    control->setRange(minimum, maximum);
+    control->setSingleStep(1);
+    control->setPageStep(10);
+    control->setTickPosition(QSlider::TicksBelow);
     QSettings settings;
-    widget->setValue(settings.value(QStringLiteral("settings/") + key, fallback).toInt());
-    return widget;
+    control->setValue(settings.value(QStringLiteral("settings/") + key, fallback).toInt());
+    auto* value = new QLabel(holder);
+    value->setMinimumWidth(76);
+    value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto update = [control, value, description] {
+        const double factor = control->value() / 100.0;
+        value->setText(QString::number(factor, 'f', 2) + QStringLiteral("×"));
+        control->setToolTip(QStringLiteral("%1: %2% (%3×)").arg(description)
+            .arg(control->value()).arg(factor, 0, 'f', 2));
+    };
+    QObject::connect(control, &QSlider::valueChanged, holder, [update](int) { update(); });
+    update();
+    row->addWidget(control, 1);
+    row->addWidget(value);
+    return holder;
 }
 
-QSlider* slider(const QString& key, int minimum, int maximum, int fallback, QWidget* parent) {
-    auto* widget = new QSlider(Qt::Horizontal, parent);
-    widget->setObjectName(key);
-    widget->setRange(minimum, maximum);
-    widget->setValue(fallback);
+QWidget* stepped_slider(const QString& key, int minimum, int maximum, int step, int fallback,
+                        const QString& suffix, QWidget* parent) {
+    auto* holder = new QWidget(parent);
+    auto* row = new QHBoxLayout(holder);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto* control = new QSlider(Qt::Horizontal, holder);
+    control->setObjectName(key);
+    control->setRange(minimum, maximum);
+    control->setSingleStep(step);
+    control->setPageStep(step * 2);
     QSettings settings;
-    widget->setValue(settings.value(QStringLiteral("settings/") + key, fallback).toInt());
-    return widget;
+    int value = settings.value(QStringLiteral("settings/") + key, fallback).toInt();
+    value = std::clamp(value, minimum, maximum);
+    value = minimum + ((value - minimum + step / 2) / step) * step;
+    control->setValue(value);
+    auto* label = new QLabel(holder);
+    label->setMinimumWidth(76);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto update = [control, label, suffix] { label->setText(QString::number(control->value()) + suffix); };
+    QObject::connect(control, &QSlider::valueChanged, holder, [update](int) { update(); });
+    update();
+    row->addWidget(control, 1);
+    row->addWidget(label);
+    return holder;
 }
 
 void add_note(QVBoxLayout* layout, const QString& text) {
@@ -100,180 +134,138 @@ void add_note(QVBoxLayout* layout, const QString& text) {
     layout->addWidget(label);
 }
 
-void add_form_row(QFormLayout* form, const QString& label, QWidget* control) {
-    form->addRow(label, control);
-}
-
 class MappingEditor final : public QLineEdit {
 public:
     explicit MappingEditor(QWidget* parent = nullptr) : QLineEdit(parent) {
-        setPlaceholderText(QObject::tr("Right-click to assign an input expression"));
-        setContextMenuPolicy(Qt::DefaultContextMenu);
+        setPlaceholderText(tr("Click to bind; right-click for expression editor"));
+        setReadOnly(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::PointingHandCursor);
     }
 protected:
-    void contextMenuEvent(QContextMenuEvent* event) override {
-        QMenu menu(this);
-        auto* assign = menu.addAction(QObject::tr("Configure input expression..."));
-        if (menu.exec(event->globalPos()) == assign) {
-            QDialog dialog(this);
-            dialog.setWindowTitle(QObject::tr("Input Mapping"));
-            dialog.resize(620, 430);
-            auto* root = new QVBoxLayout(&dialog);
-            auto* deviceRow = new QHBoxLayout;
-            auto* device = new QComboBox(&dialog);
-            device->addItems({QObject::tr("Keyboard"), QObject::tr("Mouse"),
-                              QObject::tr("Gamepad 1"), QObject::tr("Gamepad 2"),
-                              QObject::tr("Gamepad 3"), QObject::tr("Gamepad 4")});
-            deviceRow->addWidget(new QLabel(QObject::tr("Device:"), &dialog));
-            deviceRow->addWidget(device, 1);
-            root->addLayout(deviceRow);
-
-            auto* inputs = new QTreeWidget(&dialog);
-            inputs->setColumnCount(2);
-            inputs->setHeaderLabels({QObject::tr("Available input"), QObject::tr("Live value")});
-            inputs->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-            inputs->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-            inputs->setMinimumWidth(440);
-            struct InputChoice { const char* label; const char* kind; };
-            const InputChoice choices[]{
-                {"A", "gamepad"}, {"B", "gamepad"}, {"X", "gamepad"}, {"Y", "gamepad"},
-                {"Start", "gamepad"}, {"Z trigger", "gamepad"}, {"L shoulder", "gamepad"},
-                {"R shoulder", "gamepad"}, {"D-pad Up", "gamepad"}, {"D-pad Down", "gamepad"},
-                {"D-pad Left", "gamepad"}, {"D-pad Right", "gamepad"},
-                {"Left Stick X-", "gamepad"}, {"Left Stick X+", "gamepad"},
-                {"Left Stick Y-", "gamepad"}, {"Left Stick Y+", "gamepad"},
-                {"Right Stick X-", "gamepad"}, {"Right Stick X+", "gamepad"},
-                {"Right Stick Y-", "gamepad"}, {"Right Stick Y+", "gamepad"},
-                {"Left Trigger", "gamepad"}, {"Right Trigger", "gamepad"},
-                {"Mouse Left", "mouse"}, {"Mouse Right", "mouse"},
-                {"Mouse Middle", "mouse"}, {"Keyboard: Enter", "keyboard"},
-                {"Keyboard: Space", "keyboard"}, {"Keyboard: W", "keyboard"},
-                {"Keyboard: A", "keyboard"}, {"Keyboard: S", "keyboard"},
-                {"Keyboard: D", "keyboard"}, {"Keyboard: Up", "keyboard"},
-                {"Keyboard: Down", "keyboard"}, {"Keyboard: Left", "keyboard"},
-                {"Keyboard: Right", "keyboard"}
-            };
-            for (const auto& choice : choices) {
-                auto* item = new QTreeWidgetItem(inputs, {QString::fromLatin1(choice.label), QString()});
-                item->setData(0, Qt::UserRole, QString::fromLatin1(choice.kind));
-                auto* bar = new QProgressBar(inputs);
-                bar->setRange(0, 100);
-                bar->setValue(0);
-                bar->setFormat(QStringLiteral("0.00"));
-                bar->setMaximumWidth(150);
-                inputs->setItemWidget(item, 1, bar);
-            }
-            QObject::connect(device, &QComboBox::currentTextChanged, inputs, [=](const QString& selected) {
-                const QString kind = selected == QObject::tr("Keyboard") ? QStringLiteral("keyboard") :
-                                     selected == QObject::tr("Mouse") ? QStringLiteral("mouse") :
-                                     QStringLiteral("gamepad");
-                for (int i = 0; i < inputs->topLevelItemCount(); ++i) {
-                    auto* item = inputs->topLevelItem(i);
-                    item->setHidden(item->data(0, Qt::UserRole).toString() != kind);
-                }
-            });
-            device->setCurrentIndex(0);
-            for (int i = 0; i < inputs->topLevelItemCount(); ++i)
-                inputs->topLevelItem(i)->setHidden(
-                    inputs->topLevelItem(i)->data(0, Qt::UserRole).toString() != QStringLiteral("keyboard"));
-            root->addWidget(inputs, 1);
-            add_note(root, QObject::tr("Input levels are shown as 0.00 until a live input backend is connected. "
-                                       "Digital inputs are 0 or 1; analog inputs use a normalized 0–1 range."));
-            auto* expression = new QLineEdit(this->text(), &dialog);
-            expression->setPlaceholderText(QObject::tr("Input expression"));
-            root->addWidget(expression);
-            auto* insertRow = new QHBoxLayout;
-            auto* insert = new QPushButton(QObject::tr("Insert input"), &dialog);
-            auto* op = new QComboBox(&dialog);
-            op->addItems({"AND", "OR", "NOR", "XOR", "NAND"});
-            auto* insertOp = new QPushButton(QObject::tr("Insert operator"), &dialog);
-            insertRow->addWidget(insert);
-            insertRow->addWidget(op);
-            insertRow->addWidget(insertOp);
-            root->addLayout(insertRow);
-            QObject::connect(insert, &QPushButton::clicked, &dialog, [&] {
-                if (!inputs->currentItem()) return;
-                const QString value = inputs->currentItem()->text(0);
-                if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
-                expression->insert(value);
-            });
-            QObject::connect(insertOp, &QPushButton::clicked, &dialog, [&] {
-                if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
-                expression->insert(op->currentText());
-                expression->insert(QStringLiteral(" "));
-            });
-            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-            root->addWidget(buttons);
-            QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-            QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-            if (dialog.exec() == QDialog::Accepted)
-                setText(expression->text());
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::RightButton) {
+            open_expression_editor();
+            event->accept();
+            return;
         }
+        if (event->button() == Qt::LeftButton) {
+            listening_ = true;
+            setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #d89b25; }"));
+            setText(tr("Press a key or move an axis / trigger..."));
+            setFocus();
+            event->accept();
+            return;
+        }
+        QLineEdit::mousePressEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        if (!listening_) { QLineEdit::keyPressEvent(event); return; }
+        if (event->key() == Qt::Key_Escape) {
+            listening_ = false;
+            setStyleSheet({});
+            setText({});
+            return;
+        }
+        const QString key = QKeySequence(event->key()).toString();
+        if (!key.isEmpty()) setText(QStringLiteral("Keyboard: ") + key);
+        listening_ = false;
+        setStyleSheet({});
+    }
+private:
+    bool listening_{false};
+    void open_expression_editor() {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Input expression"));
+        dialog.resize(560, 440);
+        auto* root = new QVBoxLayout(&dialog);
+        auto* source = new QComboBox(&dialog);
+        source->addItems({tr("Keyboard"), tr("Mouse"), tr("Gamepad 1"), tr("Gamepad 2"),
+                          tr("Gamepad 3"), tr("Gamepad 4")});
+        root->addWidget(source);
+        auto* list = new QListWidget(&dialog);
+        const QStringList choices{
+            "A", "B", "X", "Y", "Start", "Z", "L", "R", "D-pad Up", "D-pad Down",
+            "D-pad Left", "D-pad Right", "Left Stick X-", "Left Stick X+", "Left Stick Y-",
+            "Left Stick Y+", "Right Stick X-", "Right Stick X+", "Right Stick Y-",
+            "Right Stick Y+", "Left Trigger", "Right Trigger", "Mouse Left", "Mouse Right",
+            "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
+            "Keyboard: S", "Keyboard: D", "Keyboard: Up", "Keyboard: Down",
+            "Keyboard: Left", "Keyboard: Right"
+        };
+        list->addItems(choices);
+        root->addWidget(list, 1);
+        auto* expression = new QLineEdit(text(), &dialog);
+        expression->setPlaceholderText(tr("A OR B AND ..."));
+        root->addWidget(expression);
+        auto* row = new QHBoxLayout;
+        auto* insertInput = new QPushButton(tr("Insert input"), &dialog);
+        auto* operators = new QComboBox(&dialog);
+        operators->addItems({"AND", "OR", "NOR", "XOR", "NAND"});
+        auto* insertOperator = new QPushButton(tr("Insert operator"), &dialog);
+        row->addWidget(insertInput);
+        row->addWidget(operators);
+        row->addWidget(insertOperator);
+        root->addLayout(row);
+        QObject::connect(insertInput, &QPushButton::clicked, &dialog, [=] {
+            if (!list->currentItem()) return;
+            if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
+            expression->insert(list->currentItem()->text());
+        });
+        QObject::connect(insertOperator, &QPushButton::clicked, &dialog, [=] {
+            if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
+            expression->insert(operators->currentText() + QStringLiteral(" "));
+        });
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        root->addWidget(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() == QDialog::Accepted) setText(expression->text());
     }
 };
 
-QPixmap controller_art() {
-    QPixmap pixmap(240, 125);
-    pixmap.fill(Qt::transparent);
-    QPainter p(&pixmap);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(115, 125, 140), 3));
-    p.setBrush(QColor(70, 80, 96, 35));
-    p.drawRoundedRect(QRectF(20, 28, 200, 72), 28, 28);
-    p.setBrush(QColor(115, 125, 140));
-    p.drawEllipse(QPointF(72, 63), 8, 8);
-    p.drawEllipse(QPointF(72, 63), 3, 3);
-    p.drawEllipse(QPointF(168, 53), 6, 6);
-    p.drawEllipse(QPointF(185, 68), 6, 6);
-    p.drawEllipse(QPointF(151, 68), 6, 6);
-    p.drawEllipse(QPointF(168, 83), 6, 6);
-    p.setPen(QPen(QColor(115, 125, 140), 5, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(QPointF(43, 63), QPointF(101, 63));
-    p.drawLine(QPointF(72, 34), QPointF(72, 92));
-    return pixmap;
+QWidget* mapping_block(const QString& title, const QStringList& controls, QWidget* parent) {
+    auto* group = new QGroupBox(title, parent);
+    auto* form = new QFormLayout(group);
+    for (const auto& name : controls) {
+        auto* editor = new MappingEditor(group);
+        editor->setObjectName(QStringLiteral("controller/%1").arg(name));
+        QSettings settings;
+        editor->setText(settings.value(QStringLiteral("settings/") + editor->objectName()).toString());
+        form->addRow(name, editor);
+    }
+    return group;
 }
 
-QWidget* controller_page(int index, QWidget* parent = nullptr) {
+QWidget* controller_page(int port, QWidget* parent = nullptr) {
     auto* page = new QWidget(parent);
     auto* root = new QVBoxLayout(page);
-    if (index == 0) {
-        auto* form = new QFormLayout;
-        form->addRow(QObject::tr("Primary input API"), combo("input/api", {
-            "Standard Keyboard + Mouse", "XInput", "DirectInput", "SDL"
-        }, "Standard Keyboard + Mouse", page));
-        form->addRow(QObject::tr("Controller extension"), combo("input/extension", {
-            "None", "Rumble Pak", "Controller Pak", "Transfer Pak", "Memory Pak"
-        }, "None", page));
-        root->addLayout(form);
-        root->addWidget(check("input/keyboard_misc", QObject::tr("Allow keyboard/mouse as secondary miscellaneous input"), true, page));
-        add_note(root, QObject::tr("Keyboard + Mouse can remain available for shortcuts and auxiliary bindings even when a gamepad API is primary."));
-    } else {
-        auto* art = new QLabel(page);
-        art->setPixmap(controller_art());
-        art->setAlignment(Qt::AlignCenter);
-        root->addWidget(art);
-        auto* deviceForm = new QFormLayout;
-        deviceForm->addRow(QObject::tr("Device"), combo(QStringLiteral("controller/%1/device").arg(index), {
-            "Auto", "Keyboard", "XInput device", "DirectInput device", "SDL game controller"
-        }, "Auto", page));
-        root->addLayout(deviceForm);
-        auto* mappings = new QGroupBox(QObject::tr("Button and axis mappings"), page);
-        auto* grid = new QFormLayout(mappings);
-        const QStringList names{"A", "B", "Start", "Z trigger", "L shoulder", "R shoulder",
-                                "D-pad", "C buttons", "Analog stick X", "Analog stick Y"};
-        for (const auto& name : names) {
-            auto* input = new MappingEditor(mappings);
-            input->setObjectName(QStringLiteral("controller/%1/%2").arg(index).arg(name));
-            QSettings settings;
-            input->setText(settings.value(QStringLiteral("settings/") + input->objectName()).toString());
-            grid->addRow(name, input);
-        }
-        root->addWidget(mappings);
-        add_note(root, QObject::tr("Analog trigger activation threshold: greater than 0.90. Joystick direction capture threshold: greater than 0.85. "
-                                   "Cardinal and diagonal sectors are divided evenly; Y− is up, Y+ down, X+ right and X− left. "
-                                   "Live device polling and mapping capture are not connected yet."));
-        root->addStretch();
-    }
+    auto* enabled = check(QStringLiteral("controller/%1/enabled").arg(port),
+                          QObject::tr("Enable Controller %1").arg(port), port == 1, page);
+    root->addWidget(enabled);
+    auto* deviceRow = new QFormLayout;
+    auto* device = combo(QStringLiteral("controller/%1/device").arg(port),
+        {"Auto detect", "Keyboard + Mouse", "XInput", "DirectInput", "SDL Game Controller"},
+        "Auto detect", page);
+    deviceRow->addRow(QObject::tr("Device"), device);
+    root->addLayout(deviceRow);
+
+    auto* diagramRow = new QHBoxLayout;
+    auto* left = new QVBoxLayout;
+    left->addWidget(mapping_block(QObject::tr("Digital pad"), {"D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"}, page));
+    left->addWidget(mapping_block(QObject::tr("Left analog stick"), {"Stick Y− (Up)", "Stick Y+ (Down)", "Stick X− (Left)", "Stick X+ (Right)"}, page));
+    auto* art = new QLabel(page);
+    art->setPixmap(QPixmap(QStringLiteral(":/images/controller.png")).scaled(300, 190, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    art->setAlignment(Qt::AlignCenter);
+    art->setMinimumWidth(230);
+    auto* right = new QVBoxLayout;
+    right->addWidget(mapping_block(QObject::tr("Face buttons"), {"A", "B", "C-Up", "C-Down", "C-Left", "C-Right"}, page));
+    right->addWidget(mapping_block(QObject::tr("Shoulders and triggers"), {"Z trigger", "L shoulder", "R shoulder", "Analog Z"}, page));
+    diagramRow->addLayout(left, 1);
+    diagramRow->addWidget(art, 0, Qt::AlignCenter);
+    diagramRow->addLayout(right, 1);
+    root->addLayout(diagramRow, 1);
+    add_note(root, QObject::tr("Click a binding to capture a keyboard key. Gamepad capture requires the selected input backend. Analog triggers activate above 0.90; joystick direction capture is above 0.85. X−/X+/Y−/Y+ map to left/right/up/down."));
     return page;
 }
 
@@ -281,8 +273,8 @@ QWidget* controller_page(int index, QWidget* parent = nullptr) {
 
 SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Jumbo64 Settings"));
-    resize(920, 650);
-    setMinimumSize(760, 520);
+    resize(980, 700);
+    setMinimumSize(800, 560);
 
     auto* root = new QVBoxLayout(this);
     auto* content = new QHBoxLayout;
@@ -297,125 +289,159 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
 
     auto* main = new QTreeWidgetItem(navigation_, {tr("Main")});
     auto* emulation = new QTreeWidgetItem(navigation_, {tr("Emulation")});
-    emulation->setData(0, Qt::UserRole, -1);
-    auto* cpu = new QTreeWidgetItem(navigation_, {tr("CPU")});
+    auto* cpu = new QTreeWidgetItem(emulation, {tr("CPU")});
     auto* graphics = new QTreeWidgetItem(navigation_, {tr("Graphics")});
     auto* controllers = new QTreeWidgetItem(navigation_, {tr("Controllers")});
     auto* interface = new QTreeWidgetItem(navigation_, {tr("Interface")});
     auto* audio = new QTreeWidgetItem(navigation_, {tr("Audio")});
     auto* paths = new QTreeWidgetItem(navigation_, {tr("Paths")});
-    auto* n64 = new QTreeWidgetItem(emulation, {tr("N64")});
-    auto* advanced = new QTreeWidgetItem(emulation, {tr("Advanced")});
     navigation_->expandAll();
 
     QVBoxLayout* layout = nullptr;
     auto* mainPage = page_with_layout(layout);
     auto* mainForm = new QFormLayout;
-    add_form_row(mainForm, tr("Console language"), combo("main/language",
+    mainForm->addRow(tr("Console language"), combo("main/language",
         {"System", "English", "French", "German", "Spanish", "Japanese", "Chinese"}, "System", mainPage));
-    add_form_row(mainForm, tr("Confirm actions"), combo("main/confirm", {"Always", "On destructive actions", "Never"}, "On destructive actions", mainPage));
+    mainForm->addRow(tr("Confirm actions"), combo("main/confirm",
+        {"Always", "On destructive actions", "Never"}, "On destructive actions", mainPage));
     layout->addLayout(mainForm);
     layout->addWidget(check("main/auto_update", tr("Check for updates at startup"), true, mainPage));
     layout->addWidget(check("main/confirm_exit", tr("Confirm before exiting while a game is running"), true, mainPage));
-    add_note(layout, tr("General application preferences."));
     layout->addStretch();
     add_page("Main", tr("Main"), mainPage, main);
 
-    auto* n64Page = page_with_layout(layout);
-    auto* n64Tabs = new QTabWidget(n64Page);
-    auto* n64General = new QWidget(n64Tabs);
-    auto* n64Form = new QFormLayout(n64General);
-    add_form_row(n64Form, tr("Forced accessory"), combo("n64/forced_addon",
-        {"Auto / Game default", "None", "64DD", "Wide-Boy 64 AGB", "Wide-Boy 64 CGB"}, "Auto / Game default", n64General));
-    add_form_row(n64Form, tr("Forced region"), combo("n64/region",
-        {"Auto", "NTSC", "PAL", "MPAL"}, "Auto", n64General));
-    add_form_row(n64Form, tr("Forced frame rate"), combo("n64/fps",
-        {"Auto", "50 Hz", "59.94 Hz", "60 Hz"}, "Auto", n64General));
-    n64Tabs->addTab(n64General, tr("N64"));
-    auto* n64Advanced = new QWidget(n64Tabs);
-    auto* advancedForm = new QFormLayout(n64Advanced);
-    advancedForm->addRow(tr("Native RDRAM"), combo("memory/native", {"4 MiB", "8 MiB", "16 MiB", "32 MiB", "64 MiB"}, "4 MiB", n64Advanced));
-    advancedForm->addRow(tr("64DD expansion RAM"), combo("memory/dd", {"None", "4 MiB", "8 MiB", "16 MiB", "32 MiB"}, "None", n64Advanced));
-    advancedForm->addRow(tr("64DD VRAM"), combo("memory/dd_vram", {"None", "1 MiB", "2 MiB", "4 MiB", "8 MiB"}, "None", n64Advanced));
-    advancedForm->addRow(tr("SP DMEM / IMEM"), combo("memory/sp", {"4 KiB each", "8 KiB each (debug)"}, "4 KiB each", n64Advanced));
-    advancedForm->addRow(tr("VBI frequency"), slider("timing/vbi", 40, 75, 60, n64Advanced));
-    n64Tabs->addTab(n64Advanced, tr("Advanced"));
-    layout->addWidget(n64Tabs);
-    add_note(layout, tr("Forced accessories override game-detected hardware. Memory-size and VBI controls are saved as preferences; runtime memory resizing and timing reconfiguration are not wired to the emulation core yet."));
-    add_page("N64", tr("N64"), n64Page, emulation);
-    add_page("Advanced", tr("Advanced"), n64Page, emulation);
+    auto* emulationPage = page_with_layout(layout);
+    auto* emulationTabs = new QTabWidget(emulationPage);
+    auto* n64Page = new QWidget(emulationTabs);
+    auto* n64Form = new QFormLayout(n64Page);
+    n64Form->addRow(tr("Forced accessory"), combo("n64/forced_addon",
+        {"Auto / Game default", "None", "64DD", "Wide-Boy 64 AGB", "Wide-Boy 64 CGB"}, "Auto / Game default", n64Page));
+    n64Form->addRow(tr("Forced region"), combo("n64/region", {"Auto", "NTSC", "PAL", "MPAL"}, "Auto", n64Page));
+    n64Form->addRow(tr("Forced frame rate"), combo("n64/fps", {"Auto", "50 Hz", "59.94 Hz", "60 Hz"}, "Auto", n64Page));
+    emulationTabs->addTab(n64Page, tr("N64"));
+    auto* advancedPage = new QWidget(emulationTabs);
+    auto* advancedForm = new QFormLayout(advancedPage);
+    advancedForm->addRow(tr("Native RDRAM size"), percent_slider("memory/native_scale", 10, 500, 100, tr("Native RDRAM"), advancedPage));
+    advancedForm->addRow(tr("64DD expansion RAM size"), percent_slider("memory/dd_scale", 10, 500, 100, tr("64DD RAM"), advancedPage));
+    advancedForm->addRow(tr("64DD VRAM size"), percent_slider("memory/dd_vram_scale", 10, 500, 100, tr("64DD VRAM"), advancedPage));
+    advancedForm->addRow(tr("SP DMEM / IMEM size"), percent_slider("memory/sp_scale", 10, 500, 100, tr("SP memory"), advancedPage));
+    advancedForm->addRow(tr("VBI frequency"), percent_slider("timing/vbi", 1, 500, 100, tr("VBI frequency"), advancedPage));
+    add_note(new QVBoxLayout, QString());
+    emulationTabs->addTab(advancedPage, tr("Advanced"));
+    layout->addWidget(emulationTabs);
+    add_note(layout, tr("100% is the standard hardware value. Memory scaling and VBI changes are stored as preferences; the core does not yet resize hardware memory or alter its video interrupt clock."));
+    layout->addStretch();
+    add_page("Emulation", tr("Emulation"), emulationPage, emulation);
 
     auto* cpuPage = page_with_layout(layout);
-    auto* cpuForm = new QFormLayout;
-    add_form_row(cpuForm, tr("CPU engine"), combo("cpu/engine",
-        {"Interpreter", "Cached Interpreter", "JIT Recompiler"}, "Interpreter", cpuPage));
-    add_form_row(cpuForm, tr("JIT code cache"), combo("cpu/jit_cache",
-        {"8 MiB", "10 MiB", "12 MiB", "14 MiB", "16 MiB", "18 MiB", "20 MiB", "22 MiB",
-         "24 MiB", "26 MiB", "28 MiB", "30 MiB", "32 MiB", "34 MiB", "36 MiB", "38 MiB",
-         "40 MiB", "42 MiB", "44 MiB", "46 MiB", "48 MiB", "50 MiB", "52 MiB", "54 MiB",
-         "56 MiB", "58 MiB", "60 MiB", "62 MiB", "64 MiB", "66 MiB", "68 MiB", "70 MiB", "72 MiB"},
-        "48 MiB", cpuPage));
-    add_form_row(cpuForm, tr("CPU clock multiplier"), combo("cpu/clock",
-        {"1.0× (Native)", "1.25×", "1.5×", "2.0×", "3.0×", "4.0×"}, "1.0× (Native)", cpuPage));
-    add_form_row(cpuForm, tr("I-cache size"), combo("cpu/icache", {"4 KiB", "8 KiB", "16 KiB", "32 KiB"}, "16 KiB", cpuPage));
-    add_form_row(cpuForm, tr("D-cache size"), combo("cpu/dcache", {"2 KiB", "4 KiB", "8 KiB", "16 KiB", "32 KiB"}, "8 KiB", cpuPage));
-    layout->addLayout(cpuForm);
-    layout->addWidget(check("cpu/fast_boot", tr("Skip boot animation / use HLE boot when available"), false, cpuPage));
-    layout->addWidget(check("cpu/idle_skip", tr("Idle-loop detection"), true, cpuPage));
-    layout->addWidget(check("cpu/delay_slot_opt", tr("Optimize branch-delay handling"), false, cpuPage));
-    layout->addWidget(check("cpu/unsafe", tr("Allow experimental performance shortcuts"), false, cpuPage));
-    add_note(layout, tr("The interpreter is currently the only implemented execution engine. Cached Interpreter and JIT Recompiler are selectable UI targets, but native code generation is not yet implemented."));
-    layout->addStretch();
+    auto* cpuTabs = new QTabWidget(cpuPage);
+    auto* cpuGeneral = new QWidget(cpuTabs);
+    auto* cpuForm = new QFormLayout(cpuGeneral);
+    cpuForm->addRow(tr("CPU engine"), combo("cpu/engine",
+        {"Interpreter", "Cached Interpreter", "JIT Recompiler"}, "JIT Recompiler", cpuGeneral));
+    cpuForm->addRow(tr("JIT code cache"), stepped_slider("cpu/jit_cache", 8, 72, 2, 48, tr(" MiB"), cpuGeneral));
+    cpuForm->addRow(tr("CPU clock multiplier"), percent_slider("cpu/clock", 5, 400, 100, tr("CPU clock"), cpuGeneral));
+    cpuForm->addRow(tr("I-cache size"), percent_slider("cpu/icache_scale", 10, 500, 100, tr("I-cache size"), cpuGeneral));
+    cpuForm->addRow(tr("D-cache size"), percent_slider("cpu/dcache_scale", 10, 500, 100, tr("D-cache size"), cpuGeneral));
+    cpuTabs->addTab(cpuGeneral, tr("General"));
+    auto* cpuAdvanced = new QWidget(cpuTabs);
+    auto* cpuAdvancedLayout = new QVBoxLayout(cpuAdvanced);
+    cpuAdvancedLayout->addWidget(check("cpu/fast_boot", tr("Skip boot animation / use HLE boot when available"), false, cpuAdvanced));
+    cpuAdvancedLayout->addWidget(check("cpu/idle_skip", tr("Idle-loop detection"), true, cpuAdvanced));
+    cpuAdvancedLayout->addWidget(check("cpu/delay_slot_opt", tr("Optimize branch-delay handling"), false, cpuAdvanced));
+    cpuAdvancedLayout->addWidget(check("cpu/unsafe", tr("Allow experimental performance shortcuts"), false, cpuAdvanced));
+    add_note(cpuAdvancedLayout, tr("The interpreter is currently the only implemented execution engine. Cached Interpreter and JIT Recompiler are selectable targets; native code generation is not implemented yet."));
+    cpuAdvancedLayout->addStretch();
+    cpuTabs->addTab(cpuAdvanced, tr("Advanced"));
+    layout->addWidget(cpuTabs);
     add_page("CPU", tr("CPU"), cpuPage, cpu);
 
     auto* graphicsPage = page_with_layout(layout);
-    auto* graphicsForm = new QFormLayout;
-    add_form_row(graphicsForm, tr("Internal resolution"), combo("graphics/resolution",
+    auto* graphicsTabs = new QTabWidget(graphicsPage);
+    auto* graphicsGeneral = new QWidget(graphicsTabs);
+    auto* graphicsForm = new QFormLayout(graphicsGeneral);
+    graphicsForm->addRow(tr("Internal resolution"), combo("graphics/resolution",
         {"0.25× Native", "0.5× Native", "0.75× Native", "1× Native", "2× Native", "3× Native",
-         "4× Native", "5× Native", "6× Native", "7× Native", "8× Native"}, "1× Native", graphicsPage));
-    add_form_row(graphicsForm, tr("Frontend renderer"), combo("graphics/renderer",
-        {"Auto", "Null", "OpenGL", "GLSL", "Vulkan", "Direct3D 11", "Metal"}, "Auto", graphicsPage));
-    add_form_row(graphicsForm, tr("Graphics adapter"), combo("graphics/adapter",
-        {"Auto", "Integrated GPU", "Discrete GPU", "Null adapter"}, "Auto", graphicsPage));
-    add_form_row(graphicsForm, tr("Aspect ratio"), combo("graphics/aspect",
-        {"Auto / Game default", "4:3", "16:9", "16:10", "21:9", "Stretch"}, "Auto / Game default", graphicsPage));
-    add_form_row(graphicsForm, tr("Post-processing"), combo("graphics/effect",
-        {"None", "Sepia", "Black & White", "HDR", "Bloom", "Invert colors", "Swap red / blue", "Swap red / green"}, "None", graphicsPage));
-    layout->addLayout(graphicsForm);
-    layout->addWidget(check("graphics/vsync", tr("Vertical synchronization (VSync)"), true, graphicsPage));
-    layout->addWidget(check("graphics/fullscreen", tr("Start in fullscreen"), false, graphicsPage));
-    add_note(layout, tr("The current RDP can process basic fill commands, but there is no VI scanout or renderer backend yet. These graphics choices are stored for the future renderer."));
-    layout->addStretch();
+         "4× Native", "5× Native", "6× Native", "7× Native", "8× Native"}, "1× Native", graphicsGeneral));
+    graphicsForm->addRow(tr("Frontend renderer"), combo("graphics/renderer",
+        {"Auto", "Null", "OpenGL", "GLSL", "Vulkan", "Direct3D 11", "Metal"}, "Auto", graphicsGeneral));
+    auto* adapters = combo("graphics/adapter", {"Auto detect"}, "Auto detect", graphicsGeneral);
+    graphicsForm->addRow(tr("Graphics adapter"), adapters);
+    graphicsForm->addRow(tr("Aspect ratio"), combo("graphics/aspect",
+        {"Auto / Game default", "4:3", "16:9", "16:10", "21:9", "Stretch"}, "Auto / Game default", graphicsGeneral));
+    graphicsGeneral->layout()->addWidget(check("graphics/vsync", tr("Vertical synchronization (VSync)"), true, graphicsGeneral));
+    graphicsGeneral->layout()->addWidget(check("graphics/fullscreen", tr("Start in fullscreen"), false, graphicsGeneral));
+    add_note(static_cast<QVBoxLayout*>(graphicsGeneral->layout()),
+        tr("Adapter enumeration will populate this list when a graphics backend is initialized. The current RDP has basic fill commands but no VI scanout or renderer backend."));
+    graphicsTabs->addTab(graphicsGeneral, tr("General"));
+
+    auto* postPage = new QWidget(graphicsTabs);
+    auto* postLayout = new QHBoxLayout(postPage);
+    auto* effects = new QListWidget(postPage);
+    effects->setMinimumWidth(210);
+    effects->addItems({"RGB → BRG", "RGB → BGR", "Sepia", "Grayscale", "Invert", "HDR", "Bloom",
+                       "Scanlines", "CRT curvature", "Color temperature", "Posterize", "Color levels",
+                       "Channel isolation: Red", "Channel isolation: Green", "Channel isolation: Blue",
+                       "Hue shift", "Saturation", "Contrast", "Brightness", "Sharpen", "Soft blur",
+                       "Dither", "Night vision"});
+    auto* preview = new QLabel(postPage);
+    preview->setAlignment(Qt::AlignCenter);
+    preview->setMinimumSize(300, 220);
+    preview->setPixmap(QPixmap(QStringLiteral(":/images/postprocessing.png")).scaled(
+        520, 380, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    auto* previewColumn = new QVBoxLayout;
+    previewColumn->addWidget(preview, 1);
+    previewColumn->addWidget(check("graphics/post_enabled", tr("Enable selected post-processing effect"), false, postPage));
+    auto* strength = percent_slider("graphics/post_strength", 0, 200, 100, tr("Effect strength"), postPage);
+    previewColumn->addWidget(new QLabel(tr("Effect strength")));
+    previewColumn->addWidget(strength);
+    postLayout->addWidget(effects);
+    postLayout->addLayout(previewColumn, 1);
+    graphicsTabs->addTab(postPage, tr("Post-processing"));
+    add_note(layout, tr("Post-processing choices are stored, but shader execution is not connected to a renderer yet."));
+    layout->addWidget(graphicsTabs, 1);
     add_page("Graphics", tr("Graphics"), graphicsPage, graphics);
 
-    auto* controllerTabs = new QTabWidget;
-    controllerTabs->addTab(controller_page(0, controllerTabs), tr("Main"));
-    for (int i = 1; i <= 4; ++i)
-        controllerTabs->addTab(controller_page(i, controllerTabs), tr("Controller %1").arg(i));
     auto* controllerPage = page_with_layout(layout);
-    layout->addWidget(controllerTabs);
-    add_note(layout, tr("Controller profile storage will be located in the extras/controllers directory. Device APIs and live axis polling are not connected yet."));
+    auto* controllerTabs = new QTabWidget(controllerPage);
+    auto* controllerMain = new QWidget(controllerTabs);
+    auto* controllerMainLayout = new QVBoxLayout(controllerMain);
+    auto* controllerForm = new QFormLayout;
+    controllerForm->addRow(tr("Primary input API"), combo("input/api",
+        {"Standard Keyboard + Mouse", "XInput", "DirectInput", "SDL"}, "Standard Keyboard + Mouse", controllerMain));
+    controllerForm->addRow(tr("Controller extension"), combo("input/extension",
+        {"None", "Rumble Pak", "Controller Pak", "Transfer Pak", "Memory Pak"}, "None", controllerMain));
+    controllerMainLayout->addLayout(controllerForm);
+    controllerMainLayout->addWidget(check("input/keyboard_misc",
+        tr("Allow keyboard/mouse as secondary miscellaneous input"), true, controllerMain));
+    add_note(controllerMainLayout, tr("Only Player 1 is enabled by default. Device discovery and live polling are still being integrated; selecting an API does not imply its backend is active yet."));
+    controllerMainLayout->addStretch();
+    controllerTabs->addTab(controllerMain, tr("Main"));
+    for (int port = 1; port <= 4; ++port)
+        controllerTabs->addTab(controller_page(port, controllerTabs), tr("Controller %1").arg(port));
+    layout->addWidget(controllerTabs, 1);
     add_page("Controllers", tr("Controllers"), controllerPage, controllers);
 
     auto* interfacePage = page_with_layout(layout);
     auto* interfaceForm = new QFormLayout;
-    add_form_row(interfaceForm, tr("Theme"), combo("interface/theme", {"System", "Dark", "Light", "Classic"}, "System", interfacePage));
-    add_form_row(interfaceForm, tr("Button style"), combo("interface/style", {"System", "Modern", "Flat", "Classic"}, "System", interfacePage));
-    add_form_row(interfaceForm, tr("Language"), combo("interface/language",
+    interfaceForm->addRow(tr("Theme"), combo("interface/theme", {"System", "Dark", "Light", "Classic"}, "System", interfacePage));
+    interfaceForm->addRow(tr("Button style"), combo("interface/style", {"System", "Modern", "Flat", "Classic"}, "System", interfacePage));
+    interfaceForm->addRow(tr("Language"), combo("interface/language",
         {"System", "English", "French", "German", "Spanish", "Japanese", "Chinese"}, "System", interfacePage));
     layout->addLayout(interfaceForm);
-    add_note(layout, tr("Theme and style selections are saved. Live palette and translation switching will be added separately."));
     layout->addStretch();
     add_page("Interface", tr("Interface"), interfacePage, interface);
 
     auto* audioPage = page_with_layout(layout);
     auto* audioForm = new QFormLayout;
-    add_form_row(audioForm, tr("Frontend sample rate"), combo("audio/frontend_rate",
+    audioForm->addRow(tr("Audio API"), combo("audio/api",
+        {"Auto", "Cubeb", "OpenAL", "SDL", "Null"}, "Auto", audioPage));
+    audioForm->addRow(tr("Frontend sample rate"), combo("audio/frontend_rate",
         {"22050 Hz", "44100 Hz", "48000 Hz", "96000 Hz"}, "44100 Hz", audioPage));
-    add_form_row(audioForm, tr("Emulated N64 audio rate"), combo("audio/backend_rate",
+    audioForm->addRow(tr("Emulated N64 audio rate"), combo("audio/backend_rate",
         {"Default", "22050 Hz", "44100 Hz", "48000 Hz"}, "Default", audioPage));
     layout->addLayout(audioForm);
-    add_note(layout, tr("The backend rate stays on Default to follow game-driven N64 audio timing unless explicitly overridden. Audio output configuration is not connected yet."));
+    add_note(layout, tr("Audio API selection is a preference only until the output backends are integrated."));
     layout->addStretch();
     add_page("Audio", tr("Audio"), audioPage, audio);
 
@@ -427,6 +453,9 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     gameDirs->setText(settings.value("settings/paths/game_directories", gameDirs->text()).toString());
     pathForm->addRow(tr("Game directories"), gameDirs);
     layout->addLayout(pathForm);
+    auto* directoryList = new QListWidget(pathsPage);
+    directoryList->addItems(gameDirs->text().split(';', Qt::SkipEmptyParts));
+    layout->addWidget(directoryList, 1);
     auto* pathButtons = new QHBoxLayout;
     auto* browse = new QPushButton(tr("Add directory..."), pathsPage);
     auto* remove = new QPushButton(tr("Remove directory"), pathsPage);
@@ -434,9 +463,6 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     pathButtons->addWidget(remove);
     pathButtons->addStretch();
     layout->addLayout(pathButtons);
-    auto* directoryList = new QListWidget(pathsPage);
-    directoryList->addItems(gameDirs->text().split(';', Qt::SkipEmptyParts));
-    layout->addWidget(directoryList, 1);
     QObject::connect(browse, &QPushButton::clicked, pathsPage, [=] {
         const auto dir = QFileDialog::getExistingDirectory(pathsPage, tr("Add Game Directory"));
         if (!dir.isEmpty() && directoryList->findItems(dir, Qt::MatchExactly).isEmpty()) {
@@ -464,7 +490,6 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
         });
     }
     layout->addLayout(dataButtons);
-    add_note(layout, tr("Deleting save data is intentionally not exposed as a one-click action yet."));
     add_page("Paths", tr("Paths"), pathsPage, paths);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
@@ -476,12 +501,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
         if (!current) return;
         const int index = current->data(0, Qt::UserRole).toInt();
         if (index >= 0 && index < pages_->count()) pages_->setCurrentIndex(index);
-        if (current->text(0) == tr("Advanced") || current->text(0) == tr("N64")) {
-            if (auto* tabs = pages_->currentWidget()->findChild<QTabWidget*>())
-                tabs->setCurrentIndex(current->text(0) == tr("Advanced") ? 1 : 0);
-        }
     });
-
     select_page(initialPage);
 }
 
@@ -495,42 +515,36 @@ void SettingsDialog::add_page(const QString& key, const QString&, QWidget* page,
 }
 
 void SettingsDialog::select_page(const QString& key) {
+    QString target = key;
+    if (key == QStringLiteral("N64") || key == QStringLiteral("Advanced")) target = QStringLiteral("Emulation");
+    if (key == QStringLiteral("N64") || key == QStringLiteral("Advanced")) {
+        if (auto* tabs = findChild<QTabWidget*>()) tabs->setCurrentIndex(key == QStringLiteral("Advanced") ? 1 : 0);
+    }
     for (int i = 0; i < navigation_->topLevelItemCount(); ++i) {
         auto* top = navigation_->topLevelItem(i);
-        if (top->data(0, Qt::UserRole + 1).toString() == key) {
-            navigation_->setCurrentItem(top);
+        if (top->text(0) == target) { navigation_->setCurrentItem(top); return; }
+    }
+    if (target == QStringLiteral("CPU")) {
+        auto* emulation = navigation_->topLevelItem(1);
+        if (emulation && emulation->childCount()) {
+            navigation_->setCurrentItem(emulation->child(0));
             return;
-        }
-        for (int j = 0; j < top->childCount(); ++j) {
-            auto* child = top->child(j);
-            if (child->data(0, Qt::UserRole + 1).toString() == key) {
-                navigation_->setCurrentItem(child);
-                return;
-            }
         }
     }
 }
 
 void SettingsDialog::save_settings() {
     QSettings settings;
-    const auto combos = findChildren<QComboBox*>();
-    for (auto* widget : combos)
+    for (auto* widget : findChildren<QComboBox*>())
         if (!widget->objectName().isEmpty())
             settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->currentText());
-    const auto checks = findChildren<QCheckBox*>();
-    for (auto* widget : checks)
+    for (auto* widget : findChildren<QCheckBox*>())
         if (!widget->objectName().isEmpty())
             settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->isChecked());
-    const auto spins = findChildren<QSpinBox*>();
-    for (auto* widget : spins)
+    for (auto* widget : findChildren<QSlider*>())
         if (!widget->objectName().isEmpty())
             settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->value());
-    const auto sliders = findChildren<QSlider*>();
-    for (auto* widget : sliders)
-        if (!widget->objectName().isEmpty())
-            settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->value());
-    const auto lines = findChildren<QLineEdit*>();
-    for (auto* widget : lines)
+    for (auto* widget : findChildren<QLineEdit*>())
         if (!widget->objectName().isEmpty())
             settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->text());
     settings.sync();
