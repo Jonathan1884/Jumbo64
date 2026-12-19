@@ -107,6 +107,57 @@ int main() {
     assert(cpu.reg(8) == 0 && cpu.reg(9) == 9 && cpu.reg(10) == 0);
     assert(cpu.reg(11) == 5);
 
+    // MIPS III 64-bit HI/LO arithmetic.
+    cpu.reset();
+    cpu.set_reg(1, 0xFFFFFFFFFFFFFFFFull);
+    cpu.set_reg(2, 2);
+    const std::uint32_t wide_program[] = {
+        0x0022001Du, // DMULTU r1, r2
+        0x00001812u, // MFLO r3
+        0x00002010u, // MFHI r4
+        0x24010064u, // ADDIU r1, r0, 100
+        0x24020009u, // ADDIU r2, r0, 9
+        0x0022001Fu, // DDIVU r1, r2
+        0x00002812u, // MFLO r5
+        0x00003010u  // MFHI r6
+    };
+    for (std::size_t i = 0; i < std::size(wide_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), wide_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 8; ++i) assert(cpu.step());
+    assert(cpu.reg(3) == 0xFFFFFFFFFFFFFFFEull);
+    assert(cpu.reg(4) == 1);
+    assert(cpu.reg(5) == 11 && cpu.reg(6) == 1);
+
+    // CP0 setup and TLB translation: VA 0x00400000 -> PA 0x00003000.
+    cpu.reset();
+    cpu.set_reg(1, 0x00400000u); // EntryHi
+    cpu.set_reg(2, 0x000000C7u); // EntryLo0: PFN 3, G/V/D
+    cpu.set_reg(3, 0x00000107u); // EntryLo1: PFN 4, G/V/D
+    bus.write32(0x00003000u, 0x1234ABCDu);
+    const std::uint32_t tlb_program[] = {
+        0x40815000u, // MTC0 r1, EntryHi
+        0x40821000u, // MTC0 r2, EntryLo0
+        0x40831800u, // MTC0 r3, EntryLo1
+        0x42000002u, // TLBWI
+        0x3C050040u, // LUI r5, 0x0040
+        0x8CA40000u  // LW r4, 0(r5)
+    };
+    for (std::size_t i = 0; i < std::size(tlb_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), tlb_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 6; ++i) assert(cpu.step());
+    assert(cpu.reg(4) == 0x1234ABCDu);
+    assert(cpu.cp0().read(10) == 0x00400000u);
+
+    // An unmapped kuseg access must report a TLB load exception and BadVAddr.
+    cpu.reset();
+    cpu.set_pc(0x00400000u);
+    assert(!cpu.step());
+    assert(cpu.exception() == Cpu::Exception::TlbLoad);
+    assert(cpu.cp0().read(8) == 0x00400000u);
+    assert(cpu.cp0().read(14) == 0x00400000u);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
