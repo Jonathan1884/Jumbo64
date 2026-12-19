@@ -6,13 +6,13 @@
 namespace jumbo64::emulation {
 
 Emulator::Emulator(EmulatorConfig config) : config_(std::move(config)) {
-    if (config_.rdram_size != 4 * 1024 * 1024 && config_.rdram_size != 8 * 1024 * 1024)
-        throw std::invalid_argument("Emulator RDRAM must be 4 MiB or 8 MiB");
+    if (config_.rdram_size != 4 * 1024 * 1024)
+        throw std::invalid_argument("Native N64 RDRAM must be exactly 4 MiB; use the 64DD expansion for separate add-on RAM");
 }
 
 void Emulator::initialize() {
     if (initialized_) return;
-    console_ = std::make_unique<N64>(config_.rdram_size);
+    console_ = std::make_unique<N64>(config_.attach_64dd);
     console_->power_on();
     initialized_ = true;
 }
