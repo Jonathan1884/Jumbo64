@@ -593,7 +593,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* cpuTabs = new QTabWidget(cpuPage);
     auto* cpuGeneral = new QWidget(cpuTabs);
     auto* cpuForm = new QFormLayout(cpuGeneral);
-    cpuForm->addRow(tr("CPU engine"), combo("cpu/engine",
+    cpuForm->addRow(tr("CPU engine"), combo("cpu/engine_mode",
         {"Interpreter", "Cached Interpreter", "JIT Recompiler"}, "JIT Recompiler", cpuGeneral));
     cpuForm->addRow(tr("JIT code cache"), stepped_slider("cpu/jit_cache_mib", 8, 72, 2, 48, tr(" MiB"), cpuGeneral));
     cpuForm->addRow(tr("CPU clock multiplier"), percent_slider("cpu/clock_percent", 5, 400, 100, tr("CPU clock"), cpuGeneral));
