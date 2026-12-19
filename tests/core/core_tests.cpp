@@ -501,7 +501,7 @@ int main() {
     CHECK(fpu.execute(cop1_add_s, false));
     CHECK(std::bit_cast<float>(fpu.read_single(3, false)) == 3.75f);
     const auto cop1_cmp_lt_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
-                               (1u << 11) | 0x32u;
+                               (1u << 11) | 0x34u;
     CHECK(fpu.execute(cop1_cmp_lt_s, false));
     CHECK(fpu.condition());
     fpu.write_double(4, false, std::bit_cast<std::uint64_t>(12.5));
@@ -512,9 +512,88 @@ int main() {
     const auto cvt_s_d = (0x11u << 26) | (17u << 21) | (4u << 11) | (6u << 6) | 0x20u;
     CHECK(fpu.execute(cvt_s_d, false));
     CHECK(std::bit_cast<float>(fpu.read_single(6, false)) == 12.5f);
-    fpu.write_control(31, 1u << 24); // Flush/subnormal mode control bit is writable.
-    CHECK((fpu.read_control(31) & (1u << 24)) != 0);
+    fpu.write_control(31, (1u << 25) | (1u << 24)); // FS is bit 25; bit 24 is reserved.
+    CHECK((fpu.read_control(31) & (1u << 25)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 24)) == 0);
     CHECK(fpu.read_control(0) != 0 && fpu.read_control(1) == 0);
+
+    // FR=0 double values are assembled from even/odd FGR low words.
+    fpu.reset();
+    const std::uint64_t paired_value = 0x4029000000000000ull;
+    fpu.write_double(4, false, paired_value);
+    CHECK(static_cast<std::uint32_t>(fpu.read_fpr(4)) == 0x00000000u);
+    CHECK(static_cast<std::uint32_t>(fpu.read_fpr(5)) == 0x40290000u);
+    CHECK(fpu.read_double(4, false) == paired_value);
+    fpu.write_double(5, true, 0x4004000000000000ull);
+    CHECK(fpu.read_double(5, true) == 0x4004000000000000ull);
+
+    // Complete fixed-point conversion family: CVT, ROUND, TRUNC, CEIL, FLOOR.
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2.75f));
+    const auto cvt_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (7u << 6) | 0x24u;
+    CHECK(fpu.execute(cvt_w_s, false));
+    CHECK(fpu.read_single(7, false) == 3u); // RN, ties-to-even.
+    const auto trunc_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (8u << 6) | 0x0Du;
+    CHECK(fpu.execute(trunc_w_s, false));
+    CHECK(fpu.read_single(8, false) == 2u);
+    const auto ceil_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (9u << 6) | 0x0Eu;
+    CHECK(fpu.execute(ceil_w_s, false));
+    CHECK(fpu.read_single(9, false) == 3u);
+    const auto floor_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (10u << 6) | 0x0Fu;
+    CHECK(fpu.execute(floor_w_s, false));
+    CHECK(fpu.read_single(10, false) == 2u);
+    const auto round_l_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (12u << 6) | 0x08u;
+    CHECK(fpu.execute(round_l_s, false));
+    CHECK(fpu.read_double(12, false) == 3u);
+
+    // Integer-format sources convert to both IEEE formats.
+    fpu.write_single(13, false, 42u);
+    const auto cvt_s_w = (0x11u << 26) | (20u << 21) | (13u << 11) | (15u << 6) | 0x20u;
+    CHECK(fpu.execute(cvt_s_w, false));
+    CHECK(std::bit_cast<float>(fpu.read_single(15, false)) == 42.0f);
+    fpu.write_double(14, false, 1234567890123ull);
+    const auto cvt_d_l = (0x11u << 26) | (21u << 21) | (14u << 11) | (16u << 6) | 0x21u;
+    CHECK(fpu.execute(cvt_d_l, false));
+    CHECK(std::bit_cast<double>(fpu.read_double(16, false)) == 1234567890123.0);
+
+    // Masked exceptions set sticky Flags; enabled exceptions trap and suppress the destination write.
+    fpu.reset();
+    fpu.write_single(1, false, 0u);
+    fpu.write_single(2, false, 0u);
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    const auto div_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                       (1u << 11) | (3u << 6) | 0x03u;
+    CHECK(fpu.execute(div_s, false));
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0); // Invalid Cause.
+    CHECK((fpu.read_control(31) & (1u << 6)) != 0);  // Sticky Invalid Flag.
+    CHECK(!fpu.exception_enabled());
+    fpu.write_control(31, 1u << 11); // Enable Invalid.
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    CHECK(fpu.execute(div_s, false));
+    CHECK(fpu.exception_enabled());
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0);
+    CHECK(fpu.read_single(3, false) == 0xDEADBEEFu); // Trapped op did not commit.
+    fpu.write_control(31, 0);
+    CHECK(!fpu.exception_enabled());
+
+    // FS flushes denormal results to the directed-rounding minimum normal or signed zero.
+    fpu.reset();
+    fpu.write_control(31, 1u << 25);
+    fpu.write_single(1, false, 1u); // Smallest positive subnormal.
+    fpu.write_single(2, false, 0u);
+    const auto add_subnormal = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                               (1u << 11) | (3u << 6) | 0x00u;
+    CHECK(fpu.execute(add_subnormal, false));
+    CHECK(fpu.read_single(3, false) == 0u);
+    CHECK((fpu.read_control(31) & (1u << 13)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 12)) != 0);
+
+    // Unsupported COP1 operations use the VR4300 Unimplemented Operation cause.
+    fpu.reset();
+    const auto unsupported = (0x11u << 26) | (16u << 21) | (1u << 11) | 0x1Fu;
+    CHECK(fpu.execute(unsupported, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+    CHECK(fpu.exception_enabled());
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
