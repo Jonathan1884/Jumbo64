@@ -995,6 +995,18 @@ int main() {
     cartridge_console.eject_cartridge();
     CHECK(!cartridge_console.cartridge_loaded());
 
+    // PIF window exposes writable PIF RAM while the absent boot ROM remains open bus.
+    N64 pif_console;
+    CHECK(pif_console.bus().read8(0x1FC00000u) == 0xFFu);
+    CHECK(!pif_console.io().boot_rom_available());
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0u);
+    pif_console.bus().write8(0x1FC007C0u, 0x5Au);
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0x5Au);
+    pif_console.bus().write8(0x1FC007FFu, 0xA5u);
+    CHECK(pif_console.bus().read8(0x1FC007FFu) == 0xA5u);
+    pif_console.reset();
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0u);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
