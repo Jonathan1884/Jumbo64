@@ -11,7 +11,7 @@
 #include <QApplication>
 
 #ifndef JUMBO64_VERSION
-#define JUMBO64_VERSION "0.1.00"
+#define JUMBO64_VERSION "0.1.10"
 #endif
 
 namespace jumbo64::ui {
