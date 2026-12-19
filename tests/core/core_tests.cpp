@@ -56,7 +56,7 @@ int main() {
     bus.write32(0x04001004u, 0x2422FFFEu); // ADDIU r2,r1,-2.
     bus.write32(0x04001008u, 0x4A0208D0u); // VADD v3,v1,v2[e=0].
     bus.write32(0x0400100Cu, 0x40032000u); // MFC0 r3, SP_STATUS.
-    bus.write32(0x04001010u, 0x48401800u); // MFC2 r4, v3[e=0].
+    bus.write32(0x04001010u, 0x48041800u); // MFC2 r4, v3[e=0].
     bus.write32(0x04001014u, 0x0000000Du); // BREAK.
     for (std::uint8_t lane = 0; lane < 8; ++lane) {
         emulator.console().sp().rsp().set_vector_element(1, lane, static_cast<std::uint16_t>(100u + lane));
