@@ -60,7 +60,7 @@ void CpuFpu::write_control(std::uint8_t i, std::uint32_t v) noexcept {
     if (i == 31) fcr31_ = v & 0x0183FFFFu;
 }
 bool CpuFpu::exception_enabled() const noexcept {
-    return ((fcr31_ & CauseMask) >> 5 & (fcr31_ & EnableMask)) != 0;
+    return (((fcr31_ & CauseMask) >> 5) & (fcr31_ & EnableMask)) != 0;
 }
 void CpuFpu::signal(std::uint32_t causes) noexcept {
     fcr31_ = (fcr31_ & ~CauseMask) | (causes & CauseMask);
@@ -96,6 +96,7 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
         return true;
     }
     const int old_round = std::fegetround();
+    std::feclearexcept(FE_ALL_EXCEPT);
     std::fesetround(rounding_mode(fcr31_));
     if (single) {
         float out = 0.0f;
@@ -136,6 +137,12 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
         if (std::isnan(out) && !std::isnan(a64) && fn == 0x04) cause |= CauseInvalid;
         write_double(fd, fr, std::bit_cast<std::uint64_t>(out));
     }
+    const int fp_status = std::fetestexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT);
+    if (fp_status & FE_INVALID) cause |= CauseInvalid;
+    if (fp_status & FE_DIVBYZERO) cause |= CauseDivZero;
+    if (fp_status & FE_OVERFLOW) cause |= CauseOverflow;
+    if (fp_status & FE_UNDERFLOW) cause |= CauseUnderflow;
+    if (fp_status & FE_INEXACT) cause |= CauseInexact;
     std::fesetround(old_round);
     if (cause) signal(cause);
     return true;
