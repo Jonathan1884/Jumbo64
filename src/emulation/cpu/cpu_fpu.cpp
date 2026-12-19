@@ -24,6 +24,13 @@ int rounding_mode(std::uint32_t fcr) noexcept {
 }
 
 long double round_value(long double value, unsigned mode) noexcept {
+    if (mode == 4u) {
+        const int old = std::fegetround();
+        std::fesetround(FE_TONEAREST);
+        const auto result = std::nearbyint(value);
+        std::fesetround(old);
+        return result;
+    }
     switch (mode) {
     case 1: return std::trunc(value);
     case 2: return std::ceil(value);
@@ -141,8 +148,15 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     if (!fr && ((double_source && (fs & 1u)) || (double_binary && (ft & 1u)) ||
                 (double_destination && fn < 0x30u && (fd & 1u)))) return false;
 
-    // Every arithmetic/conversion/compare instruction replaces Cause, even
-    // when the current operation raises no exception. Flags remain sticky.
+    // MOV.fmt is a bit-preserving register transfer and does not update Cause
+    // or Flag fields on the VR4300.
+    if ((single || dbl) && fn == 0x06u) {
+        if (single) write_single(fd, fr, read_single(fs, fr));
+        else write_double(fd, fr, read_double(fs, fr));
+        return true;
+    }
+
+    // Arithmetic/conversion/compare instructions replace Cause; Flags stick.
     fcr31_ &= ~CauseMask;
 
     const auto a32 = std::bit_cast<float>(read_single(fs, fr));
@@ -201,14 +215,23 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     if (single || dbl) {
         if (fn >= 0x08u && fn <= 0x0Fu) {
             const unsigned width = (fn <= 0x0Bu) ? 64u : 32u;
-            const unsigned mode = fn <= 0x0Bu ? fn - 0x08u : fn - 0x0Cu;
+            const unsigned mode = ((fn == 0x08u) || (fn == 0x0Cu)) ? 4u :
+                                  fn <= 0x0Bu ? fn - 0x08u : fn - 0x0Cu;
             const long double value = single ? static_cast<long double>(a32) : static_cast<long double>(a64);
-            if (!to_signed_integer(value, width, mode, integer_result)) causes |= CauseInvalid;
-            else { writes_integer = true; integer_width = width; }
+            if (!to_signed_integer(value, width, mode, integer_result)) {
+                causes |= CauseInvalid;
+                integer_result = width == 32u ? 0x80000000ull : 0x8000000000000000ull;
+            }
+            writes_integer = true;
+            integer_width = width;
         } else if (fn == 0x24u || fn == 0x25u) {
             const unsigned width = fn == 0x24u ? 32u : 64u;
-            if (!to_signed_integer(input, width, rm, integer_result)) causes |= CauseInvalid;
-            else { writes_integer = true; integer_width = width; }
+            if (!to_signed_integer(input, width, rm, integer_result)) {
+                causes |= CauseInvalid;
+                integer_result = width == 32u ? 0x80000000ull : 0x8000000000000000ull;
+            }
+            writes_integer = true;
+            integer_width = width;
         } else if (fn == 0x20u || fn == 0x21u) {
             if (fn == 0x20u) {
                 const float value = static_cast<float>(input);
