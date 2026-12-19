@@ -946,6 +946,54 @@ int main() {
     CHECK(fpu.execute(cvt_w_s, false));
     CHECK((fpu.read_control(31) & (1u << 17)) != 0);
 
+    // Cartridge normalization, physical ROM mapping and experimental HLE entry.
+    std::vector<std::uint8_t> synthetic_rom(0x2000u, 0u);
+    synthetic_rom[0] = 0x80u; synthetic_rom[1] = 0x37u;
+    synthetic_rom[2] = 0x12u; synthetic_rom[3] = 0x40u;
+    const char synthetic_title[] = "JUMBO64 BOOT TEST";
+    for (std::size_t i = 0; i < sizeof(synthetic_title) - 1; ++i)
+        synthetic_rom[0x20u + i] = static_cast<std::uint8_t>(synthetic_title[i]);
+    synthetic_rom[0x3Eu] = 'E';
+    synthetic_rom[0x10u] = 0x12u;
+    synthetic_rom[0x11u] = 0x34u;
+    synthetic_rom[0x12u] = 0x56u;
+    synthetic_rom[0x13u] = 0x78u;
+    synthetic_rom[0x1000u] = 0x24u; // ADDIU r1,r0,42 in the second-stage boot image.
+    synthetic_rom[0x1001u] = 0x01u;
+    synthetic_rom[0x1002u] = 0x00u;
+    synthetic_rom[0x1003u] = 0x2Au;
+    N64 cartridge_console;
+    cartridge_console.load_cartridge(synthetic_rom);
+    CHECK(cartridge_console.cartridge_loaded());
+    CHECK(cartridge_console.cartridge().size() == 0x2000u);
+    CHECK(cartridge_console.cartridge().title() == "JUMBO64 BOOT TEST");
+    CHECK(cartridge_console.cartridge().country_code() == 'E');
+    CHECK(cartridge_console.cartridge().crc1() == 0x12345678u);
+    CHECK(cartridge_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    CHECK(cartridge_console.bus().read32(Cartridge::BaseAddress + 0x1000u) == 0x2401002Au);
+    cartridge_console.boot_cartridge_hle();
+    CHECK(cartridge_console.cpu().pc() == 0xFFFFFFFF80000400ull);
+    CHECK(cartridge_console.bus().read32(0x00000400u) == 0x2401002Au);
+    CHECK(cartridge_console.cpu().step());
+    CHECK(cartridge_console.cpu().reg(1) == 42u);
+
+    auto v64_image = synthetic_rom;
+    for (std::size_t i = 0; i + 1 < v64_image.size(); i += 2)
+        std::swap(v64_image[i], v64_image[i + 1]);
+    N64 v64_console;
+    v64_console.load_cartridge(std::move(v64_image));
+    CHECK(v64_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    auto n64_image = synthetic_rom;
+    for (std::size_t i = 0; i + 3 < n64_image.size(); i += 4) {
+        std::swap(n64_image[i], n64_image[i + 3]);
+        std::swap(n64_image[i + 1], n64_image[i + 2]);
+    }
+    N64 n64_console;
+    n64_console.load_cartridge(std::move(n64_image));
+    CHECK(n64_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    cartridge_console.eject_cartridge();
+    CHECK(!cartridge_console.cartridge_loaded());
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
