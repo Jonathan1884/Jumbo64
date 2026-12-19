@@ -78,7 +78,7 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
     const bool dbl = fmt == 17u;
     const bool word = fmt == 20u;
     const bool longword = fmt == 21u;
-    if (!single && !dbl && !word && !longword) return false;
+    if (word || longword || (!single && !dbl)) return false;
     const auto a32 = std::bit_cast<float>(read_single(fs, fr));
     const auto b32 = std::bit_cast<float>(read_single(ft, fr));
     const auto a64 = std::bit_cast<double>(read_double(fs, fr));
