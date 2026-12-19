@@ -37,12 +37,15 @@ int main() {
     constexpr std::uint32_t virtual_code_base = 0x80001000u;
     const std::uint32_t program[] = {
         0x24010005u, 0x24020007u, 0x00221821u, 0x00222024u,
-        0xAC030100u, 0x8C050100u, 0x10A30002u, 0x24060001u,
+        0xAC430000u, 0x8D450000u, 0x10A30002u, 0x24060001u,
         0x24070063u, 0x2408002Au
     };
     for (std::size_t i = 0; i < std::size(program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), program[i]);
 
+    // Data accesses must use a valid virtual segment. KSEG0 is directly mapped;
+    // 0x00000100 would be KUSEG and correctly faults without a TLB entry.
+    cpu.set_reg(10, 0xFFFFFFFF80000100ull);
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 8; ++i)
         CHECK(cpu.step());
