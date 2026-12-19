@@ -41,7 +41,7 @@ public:
     [[nodiscard]] const CpuCache& caches() const noexcept { return cache_; }
     [[nodiscard]] CpuCallStack& call_stack() noexcept { return call_stack_; }
     [[nodiscard]] const CpuCallStack& call_stack() const noexcept { return call_stack_; }
-    void clear_exception() noexcept;
+    void clear_exception() noexcept;\n    void set_mi_interrupt_pending(bool pending) noexcept { cp0_.set_mi_interrupt_pending(pending); }
 
 private:
     SystemBus& bus_;
