@@ -36,13 +36,8 @@ bool to_signed_integer(long double value, unsigned width, unsigned mode,
                        std::uint64_t& result) noexcept {
     if (!std::isfinite(value)) return false;
     const long double rounded = round_value(value, mode);
-    const long double minimum = width == 32
-        ? static_cast<long double>(std::numeric_limits<std::int32_t>::min())
-        : static_cast<long double>(std::numeric_limits<std::int64_t>::min());
-    const long double maximum = width == 32
-        ? static_cast<long double>(std::numeric_limits<std::int32_t>::max())
-        : static_cast<long double>(std::numeric_limits<std::int64_t>::max());
-    if (rounded < minimum || rounded > maximum) return false;
+    const long double limit = std::ldexp(1.0L, static_cast<int>(width - 1));
+    if (rounded < -limit || rounded >= limit) return false;
     if (rounded != value) std::feraiseexcept(FE_INEXACT);
     if (width == 32)
         result = static_cast<std::uint32_t>(static_cast<std::int32_t>(rounded));
@@ -140,7 +135,11 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     const bool word = fmt == 20u;
     const bool longword = fmt == 21u;
     if (!single && !dbl && !word && !longword) return false;
-    if (!fr && dbl && ((fs | ft | fd) & 1u) != 0) return false;
+    const bool double_source = dbl || longword;
+    const bool double_destination = (dbl && fn <= 0x07u) || fn == 0x21u || fn == 0x25u || (fn >= 0x08u && fn <= 0x0Bu);
+    const bool double_binary = dbl && (fn <= 0x03u || fn >= 0x30u);
+    if (!fr && ((double_source && (fs & 1u)) || (double_binary && (ft & 1u)) ||
+                (double_destination && fn < 0x30u && (fd & 1u)))) return false;
 
     // Every arithmetic/conversion/compare instruction replaces Cause, even
     // when the current operation raises no exception. Flags remain sticky.
@@ -192,6 +191,7 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
 
     std::uint64_t integer_result = 0;
     bool writes_integer = false;
+    unsigned integer_width = 0;
     bool writes_single = false;
     bool writes_double = false;
     std::uint32_t single_result = 0;
@@ -204,11 +204,11 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
             const unsigned mode = fn <= 0x0Bu ? fn - 0x08u : fn - 0x0Cu;
             const long double value = single ? static_cast<long double>(a32) : static_cast<long double>(a64);
             if (!to_signed_integer(value, width, mode, integer_result)) causes |= CauseInvalid;
-            else writes_integer = true;
+            else { writes_integer = true; integer_width = width; }
         } else if (fn == 0x24u || fn == 0x25u) {
             const unsigned width = fn == 0x24u ? 32u : 64u;
             if (!to_signed_integer(input, width, rm, integer_result)) causes |= CauseInvalid;
-            else writes_integer = true;
+            else { writes_integer = true; integer_width = width; }
         } else if (fn == 0x20u || fn == 0x21u) {
             if (fn == 0x20u) {
                 const float value = static_cast<float>(input);
@@ -253,11 +253,11 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
         }
     } else {
         // CVT.S.W/L and CVT.D.W/L. Other operations with integer fmt are reserved.
-        if (fn == 0x20u) {
+        if (fn == 0x20u && fmt != 16u) {
             const float value = static_cast<float>(input);
             single_result = std::bit_cast<std::uint32_t>(value);
             writes_single = true;
-        } else if (fn == 0x21u) {
+        } else if (fn == 0x21u && fmt != 17u) {
             const double value = static_cast<double>(input);
             double_result = std::bit_cast<std::uint64_t>(value);
             writes_double = true;
@@ -310,10 +310,8 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     std::fesetround(previous_rounding);
     if (trap) return true; // Destination register is not modified on an enabled exception.
     if (writes_integer) {
-        if ((fn == 0x24u || fn == 0x25u) && (single || dbl))
-            write_double(fd, fr, integer_result);
-        else
-            write_double(fd, fr, integer_result);
+        if (integer_width == 32u) write_single(fd, fr, static_cast<std::uint32_t>(integer_result));
+        else write_double(fd, fr, integer_result);
     } else if (writes_single) {
         write_single(fd, fr, single_result);
     } else if (writes_double) {
