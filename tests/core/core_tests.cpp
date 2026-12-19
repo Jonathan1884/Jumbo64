@@ -255,6 +255,15 @@ int main() {
     cpu.caches().operate(0x15u, 0x00008000u);
     assert(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
 
+    // SwC selects the instruction-cache array while IsC is active.
+    cpu.caches().reset();
+    bus.write32(0x00009000u, 0x0BADF00Du);
+    cpu.caches().set_isolation(true, true);
+    cpu.caches().write32(0x00009000u, 0x13579BDFu);
+    assert(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
+    assert(bus.read32(0x00009000u) == 0x0BADF00Du);
+    cpu.caches().set_isolation(false, false);
+
     // I-cache remains stale until its line is explicitly invalidated.
     cpu.caches().reset();
     bus.write32(0x0000A000u, 0x11223344u);
