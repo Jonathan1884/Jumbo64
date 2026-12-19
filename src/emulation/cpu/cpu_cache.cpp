@@ -12,6 +12,7 @@ void CpuCache::reset() noexcept {
 }
 
 void CpuCache::set_isolation(bool enabled, bool instruction_cache) noexcept {
+    if (isolated_ == enabled && isolate_instruction_ == instruction_cache) return;
     isolated_ = enabled;
     isolate_instruction_ = instruction_cache;
 }
