@@ -1,0 +1,31 @@
+# Cartridge and Reality Display Processor progress
+
+## Cartridge execution foundation
+
+`Cartridge` accepts canonical big-endian `.z64` images and normalizes `.v64` (16-bit byte swap) and `.n64` (32-bit byte reverse) images. The normalized ROM is visible read-only through the physical cartridge window at `0x10000000` (up to 64 MiB). Header title, country code and CRC fields are exposed for diagnostics.
+
+`N64::boot_cartridge_hle()` is intentionally an experimental shortcut, not a real console boot sequence. It skips the PIF ROM, CIC challenge/response and IPL3, copies the second-stage boot image at cartridge offset `0x1000` to RDRAM `0x400`, and starts the VR4300 at `0x80000400`. This is useful for early CPU bring-up and instruction tracing, but retail boot code may fail because the PIF/CIC-provided register state, PI behavior, memory initialization and other hardware are not yet reproduced.
+
+The Test ROMs dialog uses this HLE entry and runs a bounded CPU instruction budget. It reports the final PC and CPU exception/halt state. It does not yet present a rendered game window.
+
+## RDP foundation
+
+The first `DisplayProcessor` implementation is mapped at `0x04100000` and supports a synchronous command FIFO sourced from RDRAM or RSP DMEM/XBUS. Implemented commands:
+
+- NoOp, PipeSync, LoadSync, TileSync, FullSync
+- SetColorImage
+- SetScissor
+- SetFillColor
+- FillRectangle for RGBA16 and RGBA32 framebuffers
+
+FullSync asserts the MI DP interrupt. Triangle commands are length-decoded and consumed safely, but are not rasterized yet. Texture rectangles, texture/TMEM loads, combiner/blender, depth, coverage, dithering, and cycle-accurate pipeline timing are not implemented. The VI scanout and frontend framebuffer presentation are also still pending.
+
+## Next hardware milestones
+
+1. PIF/CIC boot path and PI cartridge DMA/registers.
+2. VI registers, timing, interrupt generation, and framebuffer scanout.
+3. RDP triangle edge setup and rasterization, followed by texture/TMEM and combiner/blender state.
+4. RSP task scheduling and the vector/load-store operations needed by SM64's graphics microcode.
+5. A live game window, input integration and frame pacing.
+
+The current implementation is a bring-up scaffold. It should not be described as SM64-compatible yet.
