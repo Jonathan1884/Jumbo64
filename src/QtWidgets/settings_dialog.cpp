@@ -173,6 +173,9 @@ protected:
                 }
             });
             device->setCurrentIndex(0);
+            for (int i = 0; i < inputs->topLevelItemCount(); ++i)
+                inputs->topLevelItem(i)->setHidden(
+                    inputs->topLevelItem(i)->data(0, Qt::UserRole).toString() != QStringLiteral("keyboard"));
             root->addWidget(inputs, 1);
             add_note(root, QObject::tr("Input levels are shown as 0.00 until a live input backend is connected. "
                                        "Digital inputs are 0 or 1; analog inputs use a normalized 0–1 range."));
