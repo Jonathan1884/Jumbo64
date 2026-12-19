@@ -223,6 +223,47 @@ int main() {
     assert(cpu.exception() == Cpu::Exception::Interrupt);
     assert(cpu.cp0().epc() == virtual_code_base + 8u);
 
+    // D-cache is write-back: bus memory is updated on explicit writeback
+    // or dirty-line eviction, not immediately on every cached store.
+    cpu.caches().reset();
+    bus.write32(0x00002000u, 0x11111111u);
+    cpu.caches().write32(0x00002000u, 0xAABBCCDDu);
+    assert(bus.read32(0x00002000u) == 0x11111111u);
+    cpu.caches().operate(0x19u, 0x00002000u); // Hit writeback
+    assert(bus.read32(0x00002000u) == 0xAABBCCDDu);
+    cpu.caches().write32(0x00002000u, 0x55667788u);
+    cpu.caches().operate(0x15u, 0x00002000u); // Hit writeback invalidate
+    assert(bus.read32(0x00002000u) == 0x55667788u);
+    assert(cpu.caches().read32(0x00002000u) == 0x55667788u);
+
+    // Dirty eviction writes the old line back before reusing its direct-map slot.
+    cpu.caches().reset();
+    bus.write32(0x00004000u, 0x01020304u);
+    cpu.caches().write32(0x00004000u, 0xDEADBEEFu);
+    cpu.caches().read32(0x00006000u); // Same D-cache index, different tag
+    assert(bus.read32(0x00004000u) == 0xDEADBEEFu);
+
+    // Isolated D-cache accesses modify cache data only; they never touch RDRAM.
+    cpu.caches().reset();
+    bus.write32(0x00008000u, 0x12345678u);
+    cpu.caches().set_isolation(true, false);
+    cpu.caches().write32(0x00008000u, 0xCAFEBABEu);
+    assert(bus.read32(0x00008000u) == 0x12345678u);
+    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
+    cpu.caches().set_isolation(false, false);
+    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
+    cpu.caches().operate(0x15u, 0x00008000u);
+    assert(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
+
+    // I-cache remains stale until its line is explicitly invalidated.
+    cpu.caches().reset();
+    bus.write32(0x0000A000u, 0x11223344u);
+    assert(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    bus.write32(0x0000A000u, 0xA1B2C3D4u);
+    assert(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    cpu.caches().operate(0x10u, 0x0000A000u);
+    assert(cpu.caches().fetch32(0x0000A000u) == 0xA1B2C3D4u);
+
     emulator.shutdown();
     assert(!emulator.is_initialized());
 
