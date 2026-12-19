@@ -87,6 +87,8 @@ void Cpu::clear_exception() noexcept {
 }
 
 bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical, bool* cacheable) {
+    const auto status = cp0_.status();
+    cache_.set_isolation((status & (1ull << 16)) != 0, (status & (1ull << 17)) != 0);
     const auto result = cp0_.translate(address, access);
     switch (result.status) {
     case CpuRegisters::Translation::Success: physical = result.physical_address; if (cacheable) *cacheable = result.cacheable; return true;
