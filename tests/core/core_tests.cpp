@@ -54,12 +54,19 @@ int main() {
     bus.write32(0x04080000u, 0u); // Restart at IMEM offset zero.
     bus.write32(0x04001000u, 0x2401002Au); // ADDIU r1,r0,42.
     bus.write32(0x04001004u, 0x2422FFFEu); // ADDIU r2,r1,-2.
-    bus.write32(0x04001008u, 0x0000000Du); // BREAK.
+    bus.write32(0x04001008u, 0x${hex}u); // VADD v3,v1,v2[e=0].
+    bus.write32(0x0400100Cu, 0x0000000Du); // BREAK.
+    for (std::uint8_t lane = 0; lane < 8; ++lane) {
+        emulator.console().sp().rsp().set_vector_element(1, lane, static_cast<std::uint16_t>(100u + lane));
+        emulator.console().sp().rsp().set_vector_element(2, lane, static_cast<std::uint16_t>(10u + lane));
+    }
     bus.write32(0x04040010u, 1u << 8); // Interrupt on break.
     bus.write32(0x04040010u, 1u); // Clear HALT and start RSP.
-    CHECK(emulator.console().sp().run_rsp(16) == 3u);
+    CHECK(emulator.console().sp().run_rsp(16) == 4u);
     CHECK(emulator.console().sp().rsp().reg(1) == 42u);
     CHECK(emulator.console().sp().rsp().reg(2) == 40u);
+    CHECK(emulator.console().sp().rsp().vector_element(3, 0) == 110u);
+    CHECK(emulator.console().sp().rsp().vector_element(3, 7) == 124u);
     CHECK(emulator.console().sp().rsp().broke());
     CHECK((bus.read32(0x04040010u) & 3u) == 3u);
     CHECK((bus.read32(0x04300008u) & 1u) != 0);
