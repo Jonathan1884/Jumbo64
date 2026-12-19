@@ -13,6 +13,7 @@ class MemoryMap;
 // behavior will be added with the individual register/device implementations.
 class SystemBus {
 public:
+    using WriteObserver = void (*)(void*, std::uint32_t) noexcept;
     explicit SystemBus(MemoryMap& map) noexcept;
 
     [[nodiscard]] std::uint8_t read8(std::uint32_t address);
@@ -27,10 +28,14 @@ public:
 
     [[nodiscard]] std::uint32_t open_bus_value() const noexcept { return open_bus_; }
     void set_open_bus_value(std::uint32_t value) noexcept { open_bus_ = value; }
+    void set_write_observer(void* context, WriteObserver observer) noexcept { observer_context_ = context; write_observer_ = observer; }
+    void clear_write_observer(void* context) noexcept { if (observer_context_ == context) { observer_context_ = nullptr; write_observer_ = nullptr; } }
 
 private:
     MemoryMap& map_;
     std::uint32_t open_bus_{0xFFFFFFFFu};
+    void* observer_context_{nullptr};
+    WriteObserver write_observer_{nullptr};
 };
 
 } // namespace jumbo64::emulation
