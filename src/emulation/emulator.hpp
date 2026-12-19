@@ -15,7 +15,10 @@ enum class Region {
 
 struct EmulatorConfig {
     Region region{Region::NTSC};
+    // Native N64 RDRAM is always 4 MiB. The optional 64DD expansion is a
+    // separate 4 MiB device on the expansion port.
     std::size_t rdram_size{4 * 1024 * 1024};
+    bool attach_64dd{false};
 };
 
 class Emulator {
