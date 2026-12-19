@@ -21,8 +21,10 @@ int main() {
 
     std::vector<int> order;
     auto& scheduler = emulator.console().scheduler();
-    scheduler.schedule_at(12, [&] { order.push_back(2); });
-    scheduler.schedule_at(5, [&] { order.push_back(1); });
+    [[maybe_unused]] const auto first_event =
+        scheduler.schedule_at(12, [&] { order.push_back(2); });
+    [[maybe_unused]] const auto earlier_event =
+        scheduler.schedule_at(5, [&] { order.push_back(1); });
     const auto cancelled = scheduler.schedule_at(12, [&] { order.push_back(99); });
     assert(scheduler.cancel(cancelled));
     scheduler.run_until(11);
