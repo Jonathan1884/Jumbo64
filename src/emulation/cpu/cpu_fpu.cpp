@@ -59,6 +59,16 @@ bool is_subnormal(float value) noexcept {
 bool is_subnormal(double value) noexcept {
     return std::fpclassify(value) == FP_SUBNORMAL;
 }
+bool is_signaling_nan(float value) noexcept {
+    const auto bits = std::bit_cast<std::uint32_t>(value);
+    return std::isnan(value) && (bits & 0x00400000u) == 0;
+}
+bool is_signaling_nan(double value) noexcept {
+    const auto bits = std::bit_cast<std::uint64_t>(value);
+    return std::isnan(value) && (bits & 0x0008000000000000ull) == 0;
+}
+bool is_quiet_nan(float value) noexcept { return std::isnan(value) && !is_signaling_nan(value); }
+bool is_quiet_nan(double value) noexcept { return std::isnan(value) && !is_signaling_nan(value); }
 }
 
 void CpuFpu::reset() noexcept {
@@ -193,7 +203,7 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
             signaling_nan = (std::isnan(a64) && (x & 0x0008000000000000ull) == 0) ||
                             (std::isnan(b64) && (y & 0x0008000000000000ull) == 0);
         }
-        if (signaling_nan || (unordered && signaling_compare)) causes |= CauseInvalid;
+        if (signaling_nan || (unordered && (((predicate & 1u) == 0u) || signaling_compare))) causes |= CauseInvalid;
         const bool result = ((predicate & 1u) && unordered) ||
                             ((predicate & 2u) && equal) ||
                             ((predicate & 4u) && less);
@@ -201,6 +211,33 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
         std::fesetround(previous_rounding);
         if (!trap) fcr31_ = (fcr31_ & ~ConditionBit) | (result ? ConditionBit : 0u);
         return true;
+    }
+
+    // VR4300 arithmetic/conversion hardware does not consume denormal or
+    // quiet-NaN operands. Those cases take the unimplemented-operation path;
+    // signaling NaNs instead raise the IEEE invalid-operation cause.
+    if (single || dbl) {
+        const bool use_second = (fn <= 0x03u);
+        const bool source_denormal = single
+            ? (is_subnormal(a32) || (use_second && is_subnormal(b32)))
+            : (is_subnormal(a64) || (use_second && is_subnormal(b64)));
+        const bool source_quiet_nan = single
+            ? (is_quiet_nan(a32) || (use_second && is_quiet_nan(b32)))
+            : (is_quiet_nan(a64) || (use_second && is_quiet_nan(b64)));
+        const bool source_signaling_nan = single
+            ? (is_signaling_nan(a32) || (use_second && is_signaling_nan(b32)))
+            : (is_signaling_nan(a64) || (use_second && is_signaling_nan(b64)));
+        if (source_denormal || source_quiet_nan) {
+            std::fesetround(previous_rounding);
+            return unimplemented();
+        }
+        if (source_signaling_nan) causes |= CauseInvalid;
+        if ((fn == 0x24u || fn == 0x25u || (fn >= 0x08u && fn <= 0x0Fu)) &&
+            (std::isnan(single ? static_cast<double>(a32) : a64) ||
+             std::isinf(single ? static_cast<double>(a32) : a64))) {
+            std::fesetround(previous_rounding);
+            return unimplemented();
+        }
     }
 
     std::uint64_t integer_result = 0;
@@ -219,16 +256,16 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
                                   fn <= 0x0Bu ? fn - 0x08u : fn - 0x0Cu;
             const long double value = single ? static_cast<long double>(a32) : static_cast<long double>(a64);
             if (!to_signed_integer(value, width, mode, integer_result)) {
-                causes |= CauseInvalid;
-                integer_result = width == 32u ? 0x80000000ull : 0x8000000000000000ull;
+                std::fesetround(previous_rounding);
+                return unimplemented();
             }
             writes_integer = true;
             integer_width = width;
         } else if (fn == 0x24u || fn == 0x25u) {
             const unsigned width = fn == 0x24u ? 32u : 64u;
             if (!to_signed_integer(input, width, rm, integer_result)) {
-                causes |= CauseInvalid;
-                integer_result = width == 32u ? 0x80000000ull : 0x8000000000000000ull;
+                std::fesetround(previous_rounding);
+                return unimplemented();
             }
             writes_integer = true;
             integer_width = width;
@@ -297,7 +334,7 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     const int fp_status = std::fetestexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT);
     if (fp_status & FE_INVALID) causes |= CauseInvalid;
     if (fp_status & FE_DIVBYZERO) causes |= CauseDivZero;
-    if (fp_status & FE_OVERFLOW) causes |= CauseOverflow;
+    if (fp_status & FE_OVERFLOW) causes |= CauseOverflow | CauseInexact;
     if (fp_status & FE_UNDERFLOW) causes |= CauseUnderflow;
     if (fp_status & FE_INEXACT) causes |= CauseInexact;
 
@@ -307,7 +344,10 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
         const bool fs = (fcr31_ & FsBit) != 0;
         const bool enabled_u = (fcr31_ & (1u << 8)) != 0;
         const bool enabled_i = (fcr31_ & (1u << 7)) != 0;
-        if (!fs || enabled_u || enabled_i) causes |= CauseUnimplemented;
+        if (!fs || enabled_u || enabled_i) {
+            causes &= ~(CauseUnderflow | CauseInexact);
+            causes |= CauseUnimplemented;
+        }
         else {
             const bool negative = (single_result >> 31) != 0;
             const bool min_normal = (!negative && rm == 2u) || (negative && rm == 3u);
@@ -332,6 +372,10 @@ bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
     const bool trap = signal(causes);
     std::fesetround(previous_rounding);
     if (trap) return true; // Destination register is not modified on an enabled exception.
+    if ((causes & CauseInvalid) != 0) {
+        if (writes_single) single_result |= 0x00400000u;
+        if (writes_double) double_result |= 0x0008000000000000ull;
+    }
     if (writes_integer) {
         if (integer_width == 32u) write_single(fd, fr, static_cast<std::uint32_t>(integer_result));
         else write_double(fd, fr, integer_result);
