@@ -278,7 +278,14 @@ int main() {
     auto even_page = tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read);
     auto odd_page = tlb_validation.translate(0x00401123u, CpuRegisters::Access::Read);
     CHECK(even_page.status == CpuRegisters::Translation::Success && even_page.physical_address == 0x3123u);
-    CHECK(odd_page.status == CpuRegisters::Translation::Success && odd_page.physical_address == 0x4123u);
+    std::cerr << "Odd page status: "
+          << static_cast<unsigned>(odd_page.status)
+          << ", physical address: 0x"
+          << std::hex << odd_page.physical_address
+          << std::dec << '\n';
+
+CHECK(odd_page.status == CpuRegisters::Translation::Success &&
+      odd_page.physical_address == 0x4123u);
     CHECK(tlb_validation.translate(0x00404123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
     tlb_validation.write(10, 0x00400022u);
     CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
