@@ -291,7 +291,7 @@ int main() {
     assert(bus.read32(0x00008000u) == 0x12345678u);
     assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
     cpu.caches().set_isolation(false, false);
-    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
+    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Isolated writes did not alter tags.
     cpu.caches().operate(0x15u, 0x00008000u);
     assert(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
 
@@ -303,6 +303,7 @@ int main() {
     assert(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
     assert(bus.read32(0x00009000u) == 0x0BADF00Du);
     cpu.caches().set_isolation(false, false);
+    assert(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Isolated data did not validate the I-cache tag.
 
     // I-cache remains stale until its line is explicitly invalidated.
     cpu.caches().reset();
