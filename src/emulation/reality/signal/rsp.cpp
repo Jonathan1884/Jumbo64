@@ -1,6 +1,7 @@
 #include "rsp.hpp"
 
 #include <bit>
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -15,6 +16,7 @@ void Rsp::reset() noexcept {
     gpr_.fill(0);
     for (auto& reg : vr_) reg.fill(0);
     accumulator_.fill(0);
+    vco_ = 0;
     dmem_.fill(0);
     imem_.fill(0);
     hi_ = lo_ = 0;
@@ -234,9 +236,82 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
         write_dmem(static_cast<std::uint16_t>(effective + 1u), static_cast<std::uint8_t>(b));
         break;
     case 0x2B: write32_dmem(effective, b); break;
-    case 0x12: unsupported(); break; // COP2 vector ALU is implemented in the next RSP phase.
+    case 0x12:
+        if (rs >= 16u) execute_vector(instruction);
+        else unsupported(); // COP2 scalar transfers are added with the vector register interface.
+        break;
     default: unsupported(); break;
     }
+}
+
+void Rsp::execute_vector(std::uint32_t instruction) {
+    const auto element = static_cast<std::uint8_t>(((instruction >> 21) & 15u));
+    const auto vt = static_cast<std::uint8_t>((instruction >> 16) & 31u);
+    const auto vs = static_cast<std::uint8_t>((instruction >> 11) & 31u);
+    const auto vd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
+    const auto function = static_cast<std::uint8_t>(instruction & 63u);
+    if (element > 7u) { unsupported(); return; }
+
+    static constexpr std::uint8_t select[8][8] = {
+        {0,1,2,3,4,5,6,7},
+        {1,1,3,3,5,5,7,7},
+        {2,2,2,2,6,6,6,6},
+        {3,3,3,3,7,7,7,7},
+        {4,4,4,4,4,4,4,4},
+        {5,5,5,5,5,5,5,5},
+        {6,6,6,6,6,6,6,6},
+        {7,7,7,7,7,7,7,7}
+    };
+    std::uint16_t new_vco = 0;
+    for (unsigned lane = 0; lane < 8; ++lane) {
+        const auto lhs = vr_[vs][lane];
+        const auto rhs = vr_[vt][select[element][lane]];
+        std::uint16_t result = 0;
+        switch (function) {
+        case 0x10: { // VADD: signed saturating add with VCO carry-in.
+            const auto carry = (vco_ >> lane) & 1u;
+            const auto sum = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(lhs)) +
+                             static_cast<std::int32_t>(std::bit_cast<std::int16_t>(rhs)) +
+                             static_cast<std::int32_t>(carry);
+            result = static_cast<std::uint16_t>(sum < -32768 ? -32768 : sum > 32767 ? 32767 : sum);
+            accumulator_[lane] = sum;
+            break;
+        }
+        case 0x11: { // VSUB: signed saturating subtract with VCO borrow-in.
+            const auto borrow = (vco_ >> lane) & 1u;
+            const auto difference = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(lhs)) -
+                                    static_cast<std::int32_t>(std::bit_cast<std::int16_t>(rhs)) -
+                                    static_cast<std::int32_t>(borrow);
+            result = static_cast<std::uint16_t>(difference < -32768 ? -32768 : difference > 32767 ? 32767 : difference);
+            accumulator_[lane] = difference;
+            break;
+        }
+        case 0x14: { // VADDC: unsigned add, low sixteen bits plus carry flag.
+            const auto sum = static_cast<std::uint32_t>(lhs) + rhs;
+            result = static_cast<std::uint16_t>(sum);
+            if (sum > 0xFFFFu) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            accumulator_[lane] = sum;
+            break;
+        }
+        case 0x15: { // VSUBC: unsigned subtract, borrow and not-equal flags.
+            result = static_cast<std::uint16_t>(lhs - rhs);
+            if (lhs < rhs) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (lhs != rhs) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            accumulator_[lane] = static_cast<std::int16_t>(result);
+            break;
+        }
+        case 0x28: result = lhs & rhs; break;             // VAND
+        case 0x29: result = static_cast<std::uint16_t>(~(lhs & rhs)); break; // VNAND
+        case 0x2A: result = lhs | rhs; break;             // VOR
+        case 0x2B: result = static_cast<std::uint16_t>(~(lhs | rhs)); break; // VNOR
+        case 0x2C: result = lhs ^ rhs; break;             // VXOR
+        case 0x2D: result = static_cast<std::uint16_t>(~(lhs ^ rhs)); break; // VNXOR
+        default: unsupported(); return;
+        }
+        vr_[vd][lane] = result;
+    }
+    if (function == 0x10u || function == 0x11u) vco_ = 0;
+    else if (function == 0x14u || function == 0x15u) vco_ = new_vco;
 }
 
 } // namespace jumbo64::emulation
