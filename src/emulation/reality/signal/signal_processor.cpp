@@ -1,6 +1,6 @@
 #include "signal_processor.hpp"
 
-#include "mi.hpp"
+#include "../mi.hpp"
 
 #include <utility>
 
