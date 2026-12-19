@@ -1,4 +1,4 @@
-#include "emulation/emulator.hpp"
+#include "emulator.hpp"
 
 #include <exception>
 #include <iostream>
