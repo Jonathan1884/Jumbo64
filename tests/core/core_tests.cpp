@@ -78,6 +78,35 @@ int main() {
     emulator.shutdown();
     assert(!emulator.is_initialized());
 
+    // Additional VR4300 integer operations: HI/LO, multiply/divide,
+    // conditional moves, 64-bit arithmetic and REGIMM branch delay slots.
+    cpu.reset();
+    const std::uint32_t integer_program[] = {
+        0x24010006u, // ADDIU r1, r0, 6
+        0x24020007u, // ADDIU r2, r0, 7
+        0x00220018u, // MULT r1, r2
+        0x00001812u, // MFLO r3
+        0x00002010u, // MFHI r4
+        0x0022001Au, // DIV r1, r2
+        0x00002812u, // MFLO r5
+        0x00003010u, // MFHI r6
+        0x24070001u, // ADDIU r7, r0, 1
+        0x00E1400Au, // MOVZ r8, r7, r1 (not moved)
+        0x04010002u, // BGEZ r0, target
+        0x24090009u, // delay slot
+        0x240A000Au, // skipped
+        0x640B0005u  // DADDIU r11, r0, 5
+    };
+    for (std::size_t i = 0; i < std::size(integer_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), integer_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 12; ++i)
+        assert(cpu.step());
+    assert(cpu.reg(3) == 42 && cpu.reg(4) == 0);
+    assert(cpu.reg(5) == 0 && cpu.reg(6) == 6);
+    assert(cpu.reg(8) == 0 && cpu.reg(9) == 9 && cpu.reg(10) == 0);
+    assert(cpu.reg(11) == 5);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
