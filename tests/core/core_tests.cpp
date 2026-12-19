@@ -13,13 +13,13 @@ int main() {
     std::size_t checks = 0;
 #define CHECK(expression) do { \
     if (!(expression)) { \
-        std::cerr << "FAIL: " #expression " at " << __FILE__ << ":" << __LINE__ << '\\n'; \
+        std::cerr << "FAIL: " #expression " at " << __FILE__ << ":" << __LINE__ << '\n'; \
         return 1; \
     } \
     ++checks; \
 } while (false)
 
-    std::cout << "Jumbo64 core test suite\\n";
+    std::cout << "Jumbo64 core test suite\n";
     Emulator emulator({Region::NTSC, 4 * 1024 * 1024});
     CHECK(!emulator.is_initialized());
     emulator.initialize();
@@ -351,7 +351,7 @@ int main() {
         rejected_8mb_native = true;
     }
     CHECK(rejected_8mb_native);
-    std::cout << "\\nPASS: " << checks << " checks completed.\\n";
+    std::cout << "\nPASS: " << checks << " checks completed.\n";
 #undef CHECK
     return 0;
 }
