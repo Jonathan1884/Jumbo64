@@ -60,6 +60,7 @@ int main() {
     assert(!cpu.step());
     assert(cpu.exception() == Cpu::Exception::AddressErrorLoad);
     assert(cpu.bad_vaddr() == 0x101u);
+    assert(cpu.fault_pc() == virtual_code_base);
 
     std::vector<int> order;
     auto& scheduler = emulator.console().scheduler();
