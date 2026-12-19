@@ -38,6 +38,10 @@ std::uint8_t SignalProcessor::read8(std::uint32_t offset) {
         if (offset < 0x1000u) return rsp_.read_dmem(static_cast<std::uint16_t>(offset));
         return rsp_.read_imem(static_cast<std::uint16_t>(offset - 0x1000u));
     }
+    if (offset >= PcRegisterOffset && offset < PcRegisterOffset + PcRegisterSize) {
+        const auto shift = (3u - (offset - PcRegisterOffset)) * 8u;
+        return static_cast<std::uint8_t>(rsp_.pc() >> shift);
+    }
     if (offset < RegisterOffset || offset >= RegisterOffset + RegisterSize) return 0xFF;
     const auto reg_offset = offset - RegisterOffset;
     const auto index = static_cast<std::uint8_t>(reg_offset >> 2);
@@ -52,6 +56,14 @@ void SignalProcessor::write8(std::uint32_t offset, std::uint8_t value) {
     if (offset < MemorySize) {
         if (offset < 0x1000u) rsp_.write_dmem(static_cast<std::uint16_t>(offset), value);
         else rsp_.write_imem(static_cast<std::uint16_t>(offset - 0x1000u), value);
+        return;
+    }
+    if (offset >= PcRegisterOffset && offset < PcRegisterOffset + PcRegisterSize) {
+        const auto reg_offset = offset - PcRegisterOffset;
+        const auto shift = (3u - reg_offset) * 8u;
+        const auto current = static_cast<std::uint32_t>(rsp_.pc());
+        const auto merged = (current & ~(0xFFu << shift)) | (static_cast<std::uint32_t>(value) << shift);
+        if (reg_offset == 3u) rsp_.set_pc(static_cast<std::uint16_t>(merged));
         return;
     }
     if (offset < RegisterOffset || offset >= RegisterOffset + RegisterSize) return;
