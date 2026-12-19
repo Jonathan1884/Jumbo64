@@ -6,5 +6,7 @@
     <file alias="gbc.png">../src/data/image/gbc.png</file>
     <file alias="gba.png">../src/data/image/gba.png</file>
     <file alias="j64.png">../src/data/image/j64.png</file>
+    <file alias="controller.png">../src/data/image/controller.png</file>
+    <file alias="postprocessing.png">../src/data/image/postprocessing.png</file>
   </qresource>
 </RCC>
