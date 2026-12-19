@@ -187,6 +187,7 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     case 0x04: break; // Index load tag requires CP0 TagLo/TagHi modeling
     case 0x10: invalidate(instruction_, address, false); break;       // Hit invalidate
     case 0x14: { // Hit invalidate/fill
+        invalidate(instruction_, address, false);
         auto& item = line(instruction_, address, true);
         (void)item;
         break;
@@ -198,7 +199,7 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     case 0x15: invalidate(data_, address, true); break;  // Hit writeback invalidate
     case 0x19: { // Hit writeback (does not allocate on a miss)
         const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
-        const auto index = (base / LineSize) % data_.size();
+        const auto index = (base >> 4) & (DataLines - 1);
         auto& item = data_[index];
         if (item.valid && item.tag == base)
             writeback(item);
