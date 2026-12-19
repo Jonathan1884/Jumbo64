@@ -10,6 +10,7 @@ A cross-platform Nintendo 64 emulator project, built with C++20, CMake, and Qt 6
 - `src/QtWidgets/`: desktop windows, dialogs, and UI components.
 - `src/data/`: fonts, runtime libraries, images, localization, and cartridge banners.
 - `src/emulation/`: N64 hardware model, independent of the GUI.
+- `src/emulation/gameboy/`: planned Wide-Boy 64 CGB/AGB subsystem.
 - `extra/`: optional portable user data.
 - `tests/`: subsystem and integration tests.
 
@@ -124,4 +125,10 @@ ctest --test-dir build --output-on-failure
 - `JUMBO64_BUILD_TESTS=ON`: build and register core tests.
 - `JUMBO64_PORTABLE_MODE=OFF`: reserved for portable user-data behavior.
 
-The desktop frontend currently provides the game-library shell and navigation. Actual game execution, CPU/RSP/RDP emulation, and functional video/audio/controller settings are still under development.
+## Hardware development status
+
+The VR4300 CPU now has an initial interpreter for a subset of MIPS III integer instructions, basic KSEG0/KSEG1 address translation, aligned integer loads/stores, branch delay slots, and basic fault reporting. COP0/TLB, exceptions and interrupt vectors, floating point, multiply/divide corner cases, cache behavior, and the remaining instruction set are not implemented yet. This is an early execution foundation, not a bootable N64 CPU.
+
+The long-term accessory roadmap includes the developer-only Wide-Boy 64 CGB and Wide-Boy 64 AGB profiles. See `src/emulation/gameboy/README.md`. The Game Boy artwork is registered in the Qt resources, but handheld emulation and Wide-Boy integration have not been implemented.
+
+The desktop frontend currently provides the game-library shell and navigation. Actual game execution, RSP/RDP emulation, and functional video/audio/controller settings are still under development.
