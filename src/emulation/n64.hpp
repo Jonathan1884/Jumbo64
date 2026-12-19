@@ -4,6 +4,7 @@
 #include "cpu/cpu.hpp"
 #include "memory/memory_map.hpp"
 #include "reality/mi.hpp"
+#include "reality/signal/signal_processor.hpp"
 #include "memory/ram.hpp"
 #include "memory/system_bus.hpp"
 #include "misc/device_scheduler.hpp"
@@ -27,6 +28,8 @@ public:
     [[nodiscard]] const Cpu& cpu() const noexcept { return cpu_; }
     [[nodiscard]] MipsInterface& mi() noexcept { return *mi_; }
     [[nodiscard]] const MipsInterface& mi() const noexcept { return *mi_; }
+    [[nodiscard]] SignalProcessor& sp() noexcept { return *sp_; }
+    [[nodiscard]] const SignalProcessor& sp() const noexcept { return *sp_; }
     [[nodiscard]] DeviceScheduler& scheduler() noexcept { return scheduler_; }
     [[nodiscard]] const DeviceScheduler& scheduler() const noexcept { return scheduler_; }
     [[nodiscard]] std::size_t rdram_size() const noexcept { return rdram_->size(); }
@@ -38,6 +41,7 @@ private:
     std::shared_ptr<Ram> rdram_;
     std::shared_ptr<DiskDrive64> disk_drive_;
     std::shared_ptr<MipsInterface> mi_;
+    std::shared_ptr<SignalProcessor> sp_;
     MemoryMap memory_map_;
     SystemBus bus_;
     Cpu cpu_;
