@@ -14,6 +14,7 @@ public:
     struct Result {
         Translation status{Translation::Success};
         std::uint32_t physical_address{0};
+        bool cacheable{true};
     };
 
     static constexpr std::size_t TlbEntryCount = 32;
