@@ -427,12 +427,15 @@ void Rsp::execute_vector(std::uint32_t instruction) {
             const auto sum = static_cast<std::uint32_t>(lhs) + rhs;
             accumulator_[lane] = wrap48(static_cast<std::uint16_t>(sum));
             result = static_cast<std::uint16_t>(sum);
+            if (sum > 0xFFFFu) new_vco |= static_cast<std::uint16_t>(1u << lane);
             break;
         }
         case 0x15: { // VSUBC
             const auto difference = static_cast<std::uint32_t>(lhs) - rhs;
             accumulator_[lane] = wrap48(static_cast<std::uint16_t>(difference));
             result = static_cast<std::uint16_t>(difference);
+            if (lhs < rhs) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (lhs != rhs) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
             break;
         }
 
@@ -518,26 +521,8 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         vcc_ = function >= 0x20u ? static_cast<std::uint16_t>(new_vcc & 0x00FFu) : 0u;
         vco_ = 0;
         vce_ = 0;
-    } else if (function == 0x14u) {
-        std::uint16_t flags = 0;
-        for (unsigned lane = 0; lane < 8; ++lane) {
-            const auto sum = static_cast<std::uint32_t>(vr_[vs][lane]) +
-                             vr_[vt][select[element][lane]];
-            if (sum > 0xFFFFu) flags |= static_cast<std::uint16_t>(1u << lane);
-        }
-        vco_ = flags;
-        vce_ = 0;
-    } else if (function == 0x15u) {
-        std::uint16_t flags = 0;
-        for (unsigned lane = 0; lane < 8; ++lane) {
-            const auto left = vr_[vs][lane];
-            const auto right = vr_[vt][select[element][lane]];
-            const auto difference = static_cast<std::uint32_t>(left) - right;
-            if (left < right) flags |= static_cast<std::uint16_t>(1u << lane);
-            if (left != right) flags |= static_cast<std::uint16_t>(1u << (lane + 8u));
-            (void)difference;
-        }
-        vco_ = flags;
+    } else if (function == 0x14u || function == 0x15u) {
+        vco_ = new_vco;
         vce_ = 0;
     } else if (function == 0x25u || function == 0x26u) {
         vcc_ = new_vcc;
