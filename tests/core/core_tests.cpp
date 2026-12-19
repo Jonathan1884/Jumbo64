@@ -3,24 +3,35 @@
 #include <cassert>
 #include <cstdint>
 #include <iterator>
+#include <iostream>
 #include <stdexcept>
 #include <vector>
 
 using namespace jumbo64::emulation;
 
 int main() {
+    std::size_t checks = 0;
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        std::cerr << "FAIL: " #expression " at " << __FILE__ << ":" << __LINE__ << '\\n'; \
+        return 1; \
+    } \
+    ++checks; \
+} while (false)
+
+    std::cout << "Jumbo64 core test suite\\n";
     Emulator emulator({Region::NTSC, 4 * 1024 * 1024});
-    assert(!emulator.is_initialized());
+    CHECK(!emulator.is_initialized());
     emulator.initialize();
-    assert(emulator.is_initialized());
-    assert(emulator.console().rdram_size() == 4 * 1024 * 1024);
-    assert(!emulator.console().has_64dd());
+    CHECK(emulator.is_initialized());
+    CHECK(emulator.console().rdram_size() == 4 * 1024 * 1024);
+    CHECK(!emulator.console().has_64dd());
 
     auto& bus = emulator.console().bus();
     bus.write32(0x00000000u, 0x12345678u);
-    assert(bus.read32(0x00000000u) == 0x12345678u);
-    assert(bus.read8(0x00000000u) == 0x12u);
-    assert(bus.read16(0x00000002u) == 0x5678u);
+    CHECK(bus.read32(0x00000000u) == 0x12345678u);
+    CHECK(bus.read8(0x00000000u) == 0x12u);
+    CHECK(bus.read16(0x00000002u) == 0x5678u);
 
     auto& cpu = emulator.console().cpu();
     constexpr std::uint32_t code_base = 0x00001000u;
@@ -35,29 +46,29 @@ int main() {
 
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 8; ++i)
-        assert(cpu.step());
-    assert(cpu.reg(1) == 5 && cpu.reg(2) == 7);
-    assert(cpu.reg(3) == 12 && cpu.reg(4) == 5 && cpu.reg(5) == 12);
-    assert(cpu.reg(6) == 1 && cpu.reg(7) == 0);
-    assert(cpu.pc() == virtual_code_base + 9u * 4u);
-    assert(cpu.step() && cpu.reg(8) == 42);
+        CHECK(cpu.step());
+    CHECK(cpu.reg(1) == 5 && cpu.reg(2) == 7);
+    CHECK(cpu.reg(3) == 12 && cpu.reg(4) == 5 && cpu.reg(5) == 12);
+    CHECK(cpu.reg(6) == 1 && cpu.reg(7) == 0);
+    CHECK(cpu.pc() == virtual_code_base + 9u * 4u);
+    CHECK(cpu.step() && cpu.reg(8) == 42);
 
     cpu.reset();
     bus.write32(code_base, 0x3C017FFFu);
     bus.write32(code_base + 4, 0x3421FFFFu);
     bus.write32(code_base + 8, 0x20220001u);
     cpu.set_pc(virtual_code_base);
-    assert(cpu.step() && cpu.step());
-    assert(!cpu.step());
-    assert(cpu.exception() == Cpu::Exception::ArithmeticOverflow);
+    CHECK(cpu.step() && cpu.step());
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::ArithmeticOverflow);
 
     cpu.reset();
     cpu.set_reg(1, 0x101u);
     bus.write32(code_base, 0x84220000u);
     cpu.set_pc(virtual_code_base);
-    assert(!cpu.step());
-    assert(cpu.exception() == Cpu::Exception::AddressErrorLoad);
-    assert(cpu.bad_vaddr() == 0x101u && cpu.fault_pc() == virtual_code_base);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::AddressErrorLoad);
+    CHECK(cpu.bad_vaddr() == 0x101u && cpu.fault_pc() == virtual_code_base);
 
     std::vector<int> order;
     auto& scheduler = emulator.console().scheduler();
@@ -66,15 +77,15 @@ int main() {
     [[maybe_unused]] const auto earlier_event =
         scheduler.schedule_at(5, [&] { order.push_back(1); });
     const auto cancelled = scheduler.schedule_at(12, [&] { order.push_back(99); });
-    assert(scheduler.cancel(cancelled));
+    CHECK(scheduler.cancel(cancelled));
     scheduler.run_until(11);
-    assert((order == std::vector<int>{1}));
+    CHECK((order == std::vector<int>{1}));
     scheduler.run_until(12);
-    assert((order == std::vector<int>{1, 2}));
-    assert(scheduler.now() == 12);
+    CHECK((order == std::vector<int>{1, 2}));
+    CHECK(scheduler.now() == 12);
 
     emulator.reset();
-    assert(emulator.console().bus().read32(0) == 0);
+    CHECK(emulator.console().bus().read32(0) == 0);
     // Additional VR4300 integer operations: HI/LO, multiply/divide,
     // conditional moves, 64-bit arithmetic and REGIMM branch delay slots.
     cpu.reset();
@@ -98,11 +109,11 @@ int main() {
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), integer_program[i]);
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 13; ++i)
-        assert(cpu.step());
-    assert(cpu.reg(3) == 42 && cpu.reg(4) == 0);
-    assert(cpu.reg(5) == 0 && cpu.reg(6) == 6);
-    assert(cpu.reg(8) == 0 && cpu.reg(9) == 9 && cpu.reg(10) == 0);
-    assert(cpu.reg(11) == 5);
+        CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 42 && cpu.reg(4) == 0);
+    CHECK(cpu.reg(5) == 0 && cpu.reg(6) == 6);
+    CHECK(cpu.reg(8) == 0 && cpu.reg(9) == 9 && cpu.reg(10) == 0);
+    CHECK(cpu.reg(11) == 5);
 
     // MIPS III 64-bit HI/LO arithmetic.
     cpu.reset();
@@ -129,13 +140,13 @@ int main() {
     for (std::size_t i = 0; i < std::size(wide_program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), wide_program[i]);
     cpu.set_pc(virtual_code_base);
-    for (int i = 0; i < 16; ++i) assert(cpu.step());
-    assert(cpu.reg(3) == 0xFFFFFFFFFFFFFFFEull);
-    assert(cpu.reg(4) == 1);
-    assert(cpu.reg(5) == 11 && cpu.reg(6) == 1);
-    assert(cpu.reg(7) == 0xFFFFFFFFFFFFFFFAull);
-    assert(cpu.reg(8) == 0xFFFFFFFFFFFFFFFFull);
-    assert(cpu.reg(9) == 0 && cpu.reg(10) == 0xFFFFFFFFFFFFFFFEull);
+    for (int i = 0; i < 16; ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 0xFFFFFFFFFFFFFFFEull);
+    CHECK(cpu.reg(4) == 1);
+    CHECK(cpu.reg(5) == 11 && cpu.reg(6) == 1);
+    CHECK(cpu.reg(7) == 0xFFFFFFFFFFFFFFFAull);
+    CHECK(cpu.reg(8) == 0xFFFFFFFFFFFFFFFFull);
+    CHECK(cpu.reg(9) == 0 && cpu.reg(10) == 0xFFFFFFFFFFFFFFFEull);
 
     // Direct TLB validation: paired pages, ASIDs, global entries, permissions,
     // variable page masks, probe/readback, and fault classification.
@@ -147,26 +158,26 @@ int main() {
     tlb_validation.tlb_write_indexed();
     auto even_page = tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read);
     auto odd_page = tlb_validation.translate(0x00404123u, CpuRegisters::Access::Read);
-    assert(even_page.status == CpuRegisters::Translation::Success && even_page.physical_address == 0x3123u);
-    assert(odd_page.status == CpuRegisters::Translation::Success && odd_page.physical_address == 0x4123u);
+    CHECK(even_page.status == CpuRegisters::Translation::Success && even_page.physical_address == 0x3123u);
+    CHECK(odd_page.status == CpuRegisters::Translation::Success && odd_page.physical_address == 0x4123u);
     tlb_validation.write(10, 0x00400022u);
-    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
+    CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
     tlb_validation.write(10, 0x00400011u);
     tlb_validation.tlb_probe();
-    assert((tlb_validation.read(0) & 0x80000000ull) == 0);
-    assert((tlb_validation.read(0) & 31u) == 0);
+    CHECK((tlb_validation.read(0) & 0x80000000ull) == 0);
+    CHECK((tlb_validation.read(0) & 31u) == 0);
     tlb_validation.write(0, 0);
     tlb_validation.tlb_read();
-    assert(tlb_validation.read(10) == 0x00400011u);
-    assert(tlb_validation.read(2) == 0xC6u && tlb_validation.read(3) == 0x106u);
+    CHECK(tlb_validation.read(10) == 0x00400011u);
+    CHECK(tlb_validation.read(2) == 0xC6u && tlb_validation.read(3) == 0x106u);
 
     tlb_validation.write(2, 0x000000C5u); // Valid, but not dirty
     tlb_validation.tlb_write_indexed();
-    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
-    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Write).status == CpuRegisters::Translation::Modified);
+    CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
+    CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Write).status == CpuRegisters::Translation::Modified);
     tlb_validation.write(2, 0x000000C1u); // Dirty, but invalid
     tlb_validation.tlb_write_indexed();
-    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Invalid);
+    CHECK(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Invalid);
 
     tlb_validation.write(10, 0x00800011u);
     tlb_validation.write(5, 0x00006000u); // 16 KiB pages (32 KiB pair)
@@ -175,29 +186,29 @@ int main() {
     tlb_validation.tlb_write_indexed();
     auto large_even = tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read);
     auto large_odd = tlb_validation.translate(0x00805234u, CpuRegisters::Access::Read);
-    assert(large_even.status == CpuRegisters::Translation::Success && large_even.physical_address == 0x21234u);
-    assert(large_odd.status == CpuRegisters::Translation::Success && large_odd.physical_address == 0x25234u);
+    CHECK(large_even.status == CpuRegisters::Translation::Success && large_even.physical_address == 0x21234u);
+    CHECK(large_odd.status == CpuRegisters::Translation::Success && large_odd.physical_address == 0x25234u);
     tlb_validation.write(10, 0x00800077u); // Both G bits allow any ASID
-    assert(tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
+    CHECK(tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
 
     // Compatibility-segment permissions and direct-mapped cache attributes.
     tlb_validation.reset();
     tlb_validation.write(12, 1ull << 3); // User mode
-    assert(tlb_validation.translate(0x80000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0x80000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
-    assert(tlb_validation.translate(0xA0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xA0000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
     tlb_validation.write(12, 2ull << 3); // Supervisor mode
-    assert(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::Miss); // KSEG2 is supervisor-accessible via TLB
-    assert(tlb_validation.translate(0xE0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xE0000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
     tlb_validation.write(12, 0); // Kernel mode
     const auto cached_kseg0 = tlb_validation.translate(0x80001234u, CpuRegisters::Access::Read);
     const auto uncached_kseg1 = tlb_validation.translate(0xA0001234u, CpuRegisters::Access::Read);
-    assert(cached_kseg0.status == CpuRegisters::Translation::Success &&
+    CHECK(cached_kseg0.status == CpuRegisters::Translation::Success &&
            cached_kseg0.physical_address == 0x1234u && cached_kseg0.cacheable);
-    assert(uncached_kseg1.status == CpuRegisters::Translation::Success &&
+    CHECK(uncached_kseg1.status == CpuRegisters::Translation::Success &&
            uncached_kseg1.physical_address == 0x1234u && !uncached_kseg1.cacheable);
 
     // CP0 setup and TLB translation: VA 0x00400000 -> PA 0x00003000.
@@ -217,18 +228,18 @@ int main() {
     for (std::size_t i = 0; i < std::size(tlb_program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), tlb_program[i]);
     cpu.set_pc(virtual_code_base);
-    for (int i = 0; i < 6; ++i) assert(cpu.step());
-    assert(cpu.reg(4) == 0x1234ABCDu);
-    assert(cpu.cp0().read(10) == 0x00400000u);
+    for (int i = 0; i < 6; ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(4) == 0x1234ABCDu);
+    CHECK(cpu.cp0().read(10) == 0x00400000u);
 
     // An unmapped kuseg access must report a TLB load exception and BadVAddr.
     cpu.reset();
     cpu.set_pc(0x00400000u);
-    assert(!cpu.step());
-    assert(cpu.exception() == Cpu::Exception::TlbLoad);
-    assert(cpu.cp0().read(8) == 0x00400000u);
-    assert(cpu.cp0().read(14) == 0x00400000u);
-    assert(cpu.pc() == 0xFFFFFFFFBFC00200ull); // BEV TLB-refill vector
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::TlbLoad);
+    CHECK(cpu.cp0().read(8) == 0x00400000u);
+    CHECK(cpu.cp0().read(14) == 0x00400000u);
+    CHECK(cpu.pc() == 0xFFFFFFFFBFC00200ull); // BEV TLB-refill vector
 
     // CP0 Count/Compare raises the timer interrupt when enabled.
     cpu.reset();
@@ -237,16 +248,16 @@ int main() {
     bus.write32(code_base, 0); // NOP
     bus.write32(code_base + 4, 0); // NOP
     cpu.set_pc(virtual_code_base);
-    assert(cpu.step());
-    assert(cpu.step());
-    assert(!cpu.step());
-    assert(cpu.exception() == Cpu::Exception::Interrupt);
-    assert(cpu.cp0().epc() == virtual_code_base + 8u);
+    CHECK(cpu.step());
+    CHECK(cpu.step());
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::Interrupt);
+    CHECK(cpu.cp0().epc() == virtual_code_base + 8u);
 
     // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
     cpu.reset();
     bus.write32(0x00008000u, 0x12345678u);
-    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Prime the D-cache tag.
+    CHECK(cpu.caches().read32(0x00008000u) == 0x12345678u); // Prime the D-cache tag.
     cpu.set_reg(1, 0x80008000u);
     cpu.set_reg(2, 0x00410000u); // BEV + IsC, SwC=0 selects D-cache
     cpu.set_reg(3, 0xCAFED00Du);
@@ -260,77 +271,77 @@ int main() {
     for (std::size_t i = 0; i < std::size(isolation_program); ++i)
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), isolation_program[i]);
     cpu.set_pc(virtual_code_base);
-    for (int i = 0; i < 4; ++i) assert(cpu.step());
-    assert(bus.read32(0x00008000u) == 0x12345678u);
-    assert(cpu.reg(5) == 0xCAFED00Du);
+    for (int i = 0; i < 4; ++i) CHECK(cpu.step());
+    CHECK(bus.read32(0x00008000u) == 0x12345678u);
+    CHECK(cpu.reg(5) == 0xCAFED00Du);
 
     // D-cache is write-back: bus memory is updated on explicit writeback
     // or dirty-line eviction, not immediately on every cached store.
     cpu.caches().reset();
     bus.write32(0x00002000u, 0x11111111u);
     cpu.caches().write32(0x00002000u, 0xAABBCCDDu);
-    assert(bus.read32(0x00002000u) == 0x11111111u);
+    CHECK(bus.read32(0x00002000u) == 0x11111111u);
     cpu.caches().operate(0x19u, 0x00002000u); // Hit writeback
-    assert(bus.read32(0x00002000u) == 0xAABBCCDDu);
+    CHECK(bus.read32(0x00002000u) == 0xAABBCCDDu);
     cpu.caches().write32(0x00002000u, 0x55667788u);
     cpu.caches().operate(0x15u, 0x00002000u); // Hit writeback invalidate
-    assert(bus.read32(0x00002000u) == 0x55667788u);
-    assert(cpu.caches().read32(0x00002000u) == 0x55667788u);
+    CHECK(bus.read32(0x00002000u) == 0x55667788u);
+    CHECK(cpu.caches().read32(0x00002000u) == 0x55667788u);
 
     // Dirty eviction writes the old line back before reusing its direct-map slot.
     cpu.caches().reset();
     bus.write32(0x00004000u, 0x01020304u);
     cpu.caches().write32(0x00004000u, 0xDEADBEEFu);
     cpu.caches().read32(0x00006000u); // Same D-cache index, different tag
-    assert(bus.read32(0x00004000u) == 0xDEADBEEFu);
+    CHECK(bus.read32(0x00004000u) == 0xDEADBEEFu);
 
     // Isolated D-cache accesses modify cache data only; they never touch RDRAM.
     cpu.caches().reset();
     bus.write32(0x00008000u, 0x12345678u);
-    assert(cpu.caches().read32(0x00008000u) == 0x12345678u); // Preserve a valid tag.
+    CHECK(cpu.caches().read32(0x00008000u) == 0x12345678u); // Preserve a valid tag.
     cpu.caches().set_isolation(true, false);
     cpu.caches().write32(0x00008000u, 0xCAFEBABEu);
-    assert(bus.read32(0x00008000u) == 0x12345678u);
-    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
+    CHECK(bus.read32(0x00008000u) == 0x12345678u);
+    CHECK(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
     cpu.caches().set_isolation(false, false);
-    assert(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu); // Existing valid tag remains intact.
+    CHECK(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu); // Existing valid tag remains intact.
     cpu.caches().operate(0x15u, 0x00008000u);
-    assert(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
+    CHECK(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
 
     // SwC selects the instruction-cache array while IsC is active.
     cpu.caches().reset();
     bus.write32(0x00009000u, 0x0BADF00Du);
-    assert(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Prime the I-cache tag.
+    CHECK(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Prime the I-cache tag.
     cpu.caches().set_isolation(true, true);
     cpu.caches().write32(0x00009000u, 0x13579BDFu);
-    assert(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
-    assert(bus.read32(0x00009000u) == 0x0BADF00Du);
+    CHECK(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
+    CHECK(bus.read32(0x00009000u) == 0x0BADF00Du);
     cpu.caches().set_isolation(false, false);
-    assert(cpu.caches().fetch32(0x00009000u) == 0x13579BDFu); // Existing valid tag remains intact.
+    CHECK(cpu.caches().fetch32(0x00009000u) == 0x13579BDFu); // Existing valid tag remains intact.
 
     // I-cache remains stale until its line is explicitly invalidated.
     cpu.caches().reset();
     bus.write32(0x0000A000u, 0x11223344u);
-    assert(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
     bus.write32(0x0000A000u, 0xA1B2C3D4u);
-    assert(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
     cpu.caches().operate(0x10u, 0x0000A000u);
-    assert(cpu.caches().fetch32(0x0000A000u) == 0xA1B2C3D4u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0xA1B2C3D4u);
 
     emulator.shutdown();
-    assert(!emulator.is_initialized());
+    CHECK(!emulator.is_initialized());
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
-    assert(with_64dd.console().rdram_size() == 4 * 1024 * 1024);
-    assert(with_64dd.console().has_64dd());
-    assert(with_64dd.console().disk_drive()->expansion_ram_size() == 4 * 1024 * 1024);
+    CHECK(with_64dd.console().rdram_size() == 4 * 1024 * 1024);
+    CHECK(with_64dd.console().has_64dd());
+    CHECK(with_64dd.console().disk_drive()->expansion_ram_size() == 4 * 1024 * 1024);
     with_64dd.console().bus().write32(0x00400000u, 0xA1B2C3D4u);
-    assert(with_64dd.console().bus().read32(0x00400000u) == 0xA1B2C3D4u);
-    assert(with_64dd.console().bus().read32(0x00000000u) == 0);
+    CHECK(with_64dd.console().bus().read32(0x00400000u) == 0xA1B2C3D4u);
+    CHECK(with_64dd.console().bus().read32(0x00000000u) == 0);
     with_64dd.reset();
-    assert(with_64dd.console().bus().read32(0x00400000u) == 0);
+    CHECK(with_64dd.console().bus().read32(0x00400000u) == 0);
     with_64dd.shutdown();
 
     bool rejected_8mb_native = false;
@@ -339,6 +350,8 @@ int main() {
     } catch (const std::invalid_argument&) {
         rejected_8mb_native = true;
     }
-    assert(rejected_8mb_native);
+    CHECK(rejected_8mb_native);
+    std::cout << "\\nPASS: " << checks << " checks completed.\\n";
+#undef CHECK
     return 0;
 }
