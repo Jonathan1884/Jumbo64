@@ -40,6 +40,30 @@ int main() {
 
     auto& cpu = emulator.console().cpu();
 
+    // Signal Processor local memory, DMA, scalar RSP execution and MI interrupt.
+    bus.write32(0x04000000u, 0x10203040u);
+    CHECK(bus.read32(0x04000000u) == 0x10203040u);
+    bus.write32(0x00000200u, 0x89ABCDEFu);
+    bus.write32(0x04040000u, 0u); // SP_MEM_ADDR = DMEM:0.
+    bus.write32(0x04040004u, 0x200u); // DRAM_ADDR.
+    bus.write32(0x04040008u, 7u); // One 8-byte RDRAM-to-SP DMA.
+    CHECK(bus.read32(0x04000000u) == 0x89ABCDEFu);
+
+    bus.write32(0x04001000u, 0x2401002Au); // ADDIU r1,r0,42.
+    bus.write32(0x04001004u, 0x2422FFFEu); // ADDIU r2,r1,-2.
+    bus.write32(0x04001008u, 0x0000000Du); // BREAK.
+    bus.write32(0x04040010u, 1u << 8); // Interrupt on break.
+    bus.write32(0x04040010u, 1u); // Clear HALT and start RSP.
+    CHECK(emulator.console().sp().run_rsp(16) == 3u);
+    CHECK(emulator.console().sp().rsp().reg(1) == 42u);
+    CHECK(emulator.console().sp().rsp().reg(2) == 40u);
+    CHECK(emulator.console().sp().rsp().broke());
+    CHECK((bus.read32(0x04040010u) & 3u) == 3u);
+    CHECK((bus.read32(0x04300008u) & 1u) != 0);
+    bus.write32(0x04040010u, 1u << 3); // Clear SP interrupt.
+    CHECK((bus.read32(0x04300008u) & 1u) == 0);
+
+
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
     CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
     bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
