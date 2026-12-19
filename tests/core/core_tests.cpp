@@ -621,6 +621,13 @@ int main() {
     CHECK((fpu.read_control(31) & (1u << 16)) != 0); // Invalid Cause.
     CHECK((fpu.read_control(31) & (1u << 6)) != 0);  // Sticky Invalid Flag.
     CHECK(!fpu.exception_enabled());
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(1.0f));
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(1.0f));
+    const auto add_valid_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                             (1u << 11) | (4u << 6) | 0x00u;
+    CHECK(fpu.execute(add_valid_s, false));
+    CHECK((fpu.read_control(31) & 0x0003F000u) == 0); // Cause is per-operation.
+    CHECK((fpu.read_control(31) & (1u << 6)) != 0); // Flags remain sticky.
     fpu.write_control(31, 1u << 11); // Enable Invalid.
     fpu.write_single(3, false, 0xDEADBEEFu);
     CHECK(fpu.execute(div_s, false));
