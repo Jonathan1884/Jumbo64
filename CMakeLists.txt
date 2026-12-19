@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(JUMBO64_BUILD_TESTS "Build Jumbo64 tests" ON)
+option(JUMBO64_BUILD_APP "Build the Jumbo64 application" ON)
 option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
@@ -26,6 +27,26 @@ else()
     target_compile_options(jumbo64_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+if(JUMBO64_BUILD_APP)
+    add_executable(Jumbo64 executable/main.cpp)
+    target_link_libraries(Jumbo64 PRIVATE jumbo64_core)
+    target_compile_definitions(Jumbo64 PRIVATE
+        JUMBO64_VERSION="${PROJECT_VERSION}"
+    )
+
+    if(JUMBO64_PORTABLE_MODE)
+        target_compile_definitions(Jumbo64 PRIVATE JUMBO64_PORTABLE_MODE=1)
+    endif()
+
+    if(MSVC)
+        target_compile_options(Jumbo64 PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(Jumbo64 PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    install(TARGETS Jumbo64 RUNTIME DESTINATION .)
+endif()
+
 if(JUMBO64_BUILD_TESTS)
     enable_testing()
     add_executable(jumbo64_core_tests tests/core/core_tests.cpp)
@@ -34,4 +55,5 @@ if(JUMBO64_BUILD_TESTS)
 endif()
 
 message(STATUS "Configuring Jumbo64 ${PROJECT_VERSION}")
+message(STATUS "Build application: ${JUMBO64_BUILD_APP}")
 message(STATUS "Portable user-data mode: ${JUMBO64_PORTABLE_MODE}")
