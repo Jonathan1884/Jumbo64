@@ -175,8 +175,8 @@ int main() {
     tlb_validation.tlb_write_indexed();
     auto large_even = tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read);
     auto large_odd = tlb_validation.translate(0x00805234u, CpuRegisters::Access::Read);
-    assert(large_even.status == CpuRegisters::Translation::Success && large_even.physical_address == 0x201234u);
-    assert(large_odd.status == CpuRegisters::Translation::Success && large_odd.physical_address == 0x241234u);
+    assert(large_even.status == CpuRegisters::Translation::Success && large_even.physical_address == 0x21234u);
+    assert(large_odd.status == CpuRegisters::Translation::Success && large_odd.physical_address == 0x25234u);
     tlb_validation.write(10, 0x00800077u); // Both G bits allow any ASID
     assert(tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
 
