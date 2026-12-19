@@ -185,8 +185,7 @@ std::uint32_t CpuCache::load_tag(bool instruction_cache, std::uint32_t address) 
         ? ((address >> 4) & (InstructionLines - 1))
         : ((address >> 4) & (DataLines - 1));
     const auto& item = instruction_cache ? instruction_[index] : data_[index];
-    const std::uint32_t state = !item.valid ? 0u :
-        instruction_cache ? 2u : (item.dirty ? 3u : 2u);
+    const std::uint32_t state = !item.valid ? 0u : (instruction_cache ? 2u : 3u);
     return ((item.tag >> 4) & 0x0FFFFF00u) | (state << 6);
 }
 

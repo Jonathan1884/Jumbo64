@@ -392,7 +392,7 @@ int main() {
     CHECK(cpu.caches().read32(0x0010E000u) == 0x55667788u);
     tag_lo = 0;
     cpu.caches().operate(0x05u, 0x0010E000u, &tag_lo);
-    CHECK(tag_lo == (((0x0010E000u >> 4) & 0x0FFFFF00u) | 0x80u));
+    CHECK(tag_lo == (((0x0010E000u >> 4) & 0x0FFFFF00u) | 0xC0u));
     tag_lo = ((0x00110000u >> 4) & 0x0FFFFF00u) | 0xC0u;
     cpu.caches().operate(0x09u, 0x0010E000u, &tag_lo);
     tag_lo = 0;
