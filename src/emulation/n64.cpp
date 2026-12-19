@@ -15,6 +15,7 @@ N64::N64(bool attach_64dd)
       cartridge_(std::make_shared<Cartridge>()),
       disk_drive_(attach_64dd ? std::make_shared<DiskDrive64>() : nullptr),
       bus_(memory_map_), cpu_(bus_) {
+    io_ = std::make_shared<IoInterface>();
     mi_ = std::make_shared<MipsInterface>([this](bool pending) {
         cpu_.set_mi_interrupt_pending(pending);
     });
@@ -31,6 +32,7 @@ void N64::configure_memory_map() {
     memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
     memory_map_.map_device(Cartridge::BaseAddress, Cartridge::WindowSize, cartridge_);
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
+    memory_map_.map_device(0x1FC00000u, IoInterface::WindowSize, io_);
     memory_map_.map_device(0x04100000u, DisplayProcessor::RegisterSize, dp_);
     memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
     memory_map_.map_device(0x04040000u, SignalProcessor::RegisterSize, sp_, SignalProcessor::RegisterOffset);
@@ -76,6 +78,7 @@ void N64::reset() {
     sp_->reset();
     dp_->reset();
     mi_->reset();
+    io_->reset();
     scheduler_.reset();
     cpu_.reset();
     bus_.set_open_bus_value(0xFFFFFFFFu);
