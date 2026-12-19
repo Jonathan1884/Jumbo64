@@ -46,8 +46,11 @@ QString region_from_rom(const QString& path) {
 
     if (!file.seek(country_offset))
         return QObject::tr("Unknown");
-    const char code = file.read(1).value(0);
-    switch (code) {
+    const QByteArray country_code = file.read(1);
+    if (country_code.size() != 1)
+        return QObject::tr("Unknown");
+
+    switch (country_code.at(0)) {
     case 'B': return QStringLiteral("MPAL");
     case 'D': case 'F': case 'I': case 'P': case 'S': case 'X': case 'Y':
         return QStringLiteral("PAL");
