@@ -49,6 +49,9 @@ int main() {
     bus.write32(0x04040008u, 7u); // One 8-byte RDRAM-to-SP DMA.
     CHECK(bus.read32(0x04000000u) == 0x89ABCDEFu);
 
+    bus.write32(0x04080000u, 0x00000100u); // SP_PC register.
+    CHECK(bus.read32(0x04080000u) == 0x00000100u);
+    bus.write32(0x04080000u, 0u); // Restart at IMEM offset zero.
     bus.write32(0x04001000u, 0x2401002Au); // ADDIU r1,r0,42.
     bus.write32(0x04001004u, 0x2422FFFEu); // ADDIU r2,r1,-2.
     bus.write32(0x04001008u, 0x0000000Du); // BREAK.
