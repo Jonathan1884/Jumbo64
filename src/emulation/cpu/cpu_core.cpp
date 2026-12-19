@@ -454,6 +454,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         case 0x10: case 0x11: {
             if (!fpu_.execute(instruction, fr)) raise(Exception::ReservedInstruction);
+            else if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
             break;
         }
         default: raise(Exception::ReservedInstruction); break;
