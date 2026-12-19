@@ -1,4 +1,8 @@
 #include "emulator.hpp"
+#include "cpu/cpu_call_stack.hpp"
+#include "cpu/cpu_code_cache.hpp"
+#include "cpu/cpu_disasm.hpp"
+#include "cpu/cpu_recompiler.hpp"
 
 #include <cstdint>
 #include <iterator>
@@ -141,6 +145,65 @@ int main() {
     for (int i = 0; i < 6; ++i) CHECK(cpu.step());
     CHECK(cpu.reg(2) == 2 && cpu.reg(3) == 0 && cpu.reg(4) == 4);
     CHECK(cpu.reg(5) == 0 && cpu.reg(6) == 7);
+
+    // VR4300 LL/SC reservation behavior.
+    cpu.reset();
+    bus.write32(0x00008000u, 0x11223344u);
+    cpu.set_reg(2, 0xFFFFFFFF80008000ull);
+    const std::uint32_t llsc_program[] = {
+        0xC0410000u, // LL r1, 0(r2)
+        0x24015678u, // ADDIU r1, r0, 0x5678
+        0xE0410000u, // SC r1, 0(r2)
+        0x8C430000u  // LW r3, 0(r2)
+    };
+    for (std::size_t i = 0; i < std::size(llsc_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), llsc_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 4; ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(1) == 1u && cpu.reg(3) == 0x5678u);
+    CHECK(bus.read32(0x00008000u) == 0x5678u);
+
+    // A write to the reserved granule invalidates the reservation; SC fails.
+    cpu.reset();
+    bus.write32(0x00008000u, 0x11223344u);
+    cpu.set_reg(2, 0xFFFFFFFF80008000ull);
+    cpu.set_reg(4, 0xAABBCCDDu);
+    const std::uint32_t failed_sc_program[] = {
+        0xC0410000u, // LL r1, 0(r2)
+        0xAC440000u, // SW r4, 0(r2), invalidates reservation
+        0xE0410000u  // SC r1, 0(r2) must fail
+    };
+    for (std::size_t i = 0; i < std::size(failed_sc_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), failed_sc_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 3; ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(1) == 0u && bus.read32(0x00008000u) == 0xAABBCCDDu);
+
+    // Trap instructions raise the architectural Trap exception (ExcCode 13).
+    cpu.reset();
+    cpu.set_reg(1, 7);
+    cpu.set_reg(2, 7);
+    bus.write32(code_base, 0x00220034u); // TEQ r1, r2
+    cpu.set_pc(virtual_code_base);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::Trap);
+    CHECK(((cpu.cp0().cause() >> 2) & 31u) == 13u);
+
+    // Debugger utilities and code-cache bookkeeping are independently testable.
+    CHECK(CpuDisassembler::disassemble(0x24010005u) == "ADDIU r1, r0, 5");
+    CpuCallStack call_stack;
+    call_stack.on_call(0x1000u, 0x1008u, 0x2000u);
+    call_stack.on_call(0x2000u, 0x2008u, 0x3000u);
+    CHECK(call_stack.depth() == 2u);
+    call_stack.on_return(0x2008u);
+    CHECK(call_stack.depth() == 1u);
+    CpuCodeCache code_cache;
+    code_cache.insert({0x80001000u, 0x1000u, {0x24010005u, 0x24020007u}, 0});
+    CHECK(code_cache.find(0x80001000u) != nullptr);
+    code_cache.invalidate_physical(0x1004u, 4u);
+    CHECK(code_cache.find(0x80001000u) == nullptr);
+    CHECK(!CpuRecompiler::host_backend().name.empty());
+    CHECK(!CpuRecompiler::host_backend().native_codegen);
 
     // MIPS III 64-bit HI/LO arithmetic.
     cpu.reset();

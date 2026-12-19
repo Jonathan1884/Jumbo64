@@ -40,7 +40,11 @@ target_compile_features(jumbo64_core PUBLIC cxx_std_20)
 
 # Select a host backend descriptor. Native code generation is deliberately
 # disabled until each architecture has a tested instruction emitter.
-string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR};${CMAKE_GENERATOR_PLATFORM}" JUMBO64_HOST_TARGET)
+set(JUMBO64_HOST_TARGET "${CMAKE_SYSTEM_PROCESSOR}")
+if(CMAKE_GENERATOR_PLATFORM)
+    set(JUMBO64_HOST_TARGET "${CMAKE_GENERATOR_PLATFORM}")
+endif()
+string(TOLOWER "${JUMBO64_HOST_TARGET}" JUMBO64_HOST_TARGET)
 if(JUMBO64_HOST_TARGET MATCHES "x86_64|amd64|x64")
     target_compile_definitions(jumbo64_core PRIVATE JUMBO64_RECOMPILER_X64=1)
 elseif(JUMBO64_HOST_TARGET MATCHES "aarch64|arm64")
