@@ -242,16 +242,16 @@ private:
                     .arg(pc, 16, 16, QLatin1Char('0'))
                     .arg(exception)
                     .arg(cpu.halted() ? tr("Yes") : tr("No"));
-                report += result.toUtf8();
+                report += result;
                 report += executed == instruction_limit
-                    ? QByteArray("Execution stopped at the instruction budget.\n")
-                    : QByteArray("Execution stopped because the CPU halted or raised an exception.\n");
+                    ? QStringLiteral("Execution stopped at the instruction budget.\n")
+                    : QStringLiteral("Execution stopped because the CPU halted or raised an exception.\n");
                 output_->appendPlainText(result);
                 output_->appendPlainText(executed == instruction_limit
                     ? tr("Reached the 250,000-instruction diagnostic budget.")
                     : tr("CPU stopped; inspect PC and exception above to identify the next missing boot feature."));
             } catch (const std::exception& error) {
-                report += QStringLiteral("BOOT ERROR: %1\n").arg(QString::fromLocal8Bit(error.what())).toUtf8();
+                report += QStringLiteral("BOOT ERROR: %1\n").arg(QString::fromLocal8Bit(error.what()));
                 output_->appendPlainText(tr("Cartridge boot failed: %1").arg(QString::fromLocal8Bit(error.what())));
             }
             save_log(report);
