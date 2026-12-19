@@ -298,7 +298,23 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         case 0x27: set_reg(rd, ~(lhs | rhs)); break;
         case 0x2A: set_reg(rd, signed64(lhs) < signed64(rhs)); break;
         case 0x2B: set_reg(rd, lhs < rhs); break;
+        case 0x2C: { // DADD
+            const auto a=signed64(lhs), b=signed64(rhs);
+            if ((b > 0 && a > std::numeric_limits<std::int64_t>::max() - b) ||
+                (b < 0 && a < std::numeric_limits<std::int64_t>::min() - b))
+                raise(Exception::ArithmeticOverflow);
+            else set_reg(rd, lhs + rhs);
+            break;
+        }
         case 0x2D: set_reg(rd, lhs + rhs); break; // DADDU
+        case 0x2E: { // DSUB
+            const auto a=signed64(lhs), b=signed64(rhs);
+            if ((b < 0 && a > std::numeric_limits<std::int64_t>::max() + b) ||
+                (b > 0 && a < std::numeric_limits<std::int64_t>::min() + b))
+                raise(Exception::ArithmeticOverflow);
+            else set_reg(rd, lhs - rhs);
+            break;
+        }
         case 0x2F: set_reg(rd, lhs - rhs); break; // DSUBU
         case 0x38: set_reg(rd, rhs << shift); break; // DSLL
         case 0x3A: set_reg(rd, rhs >> shift); break; // DSRL
@@ -366,7 +382,11 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         const auto cop_rs = rs;
         if (cop_rs == 0x00u) { // MFC0
             set_reg(rt, sign_extend32(static_cast<std::uint32_t>(cp0_.read(static_cast<std::uint8_t>(rd)))));
+        } else if (cop_rs == 0x01u) { // DMFC0
+            set_reg(rt, cp0_.read(static_cast<std::uint8_t>(rd)));
         } else if (cop_rs == 0x04u) { // MTC0
+            cp0_.write(static_cast<std::uint8_t>(rd), sign_extend32(static_cast<std::uint32_t>(rhs)));
+        } else if (cop_rs == 0x05u) { // DMTC0
             cp0_.write(static_cast<std::uint8_t>(rd), rhs);
         } else if (cop_rs == 0x10u) {
             switch (function) {
