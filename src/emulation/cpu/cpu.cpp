@@ -239,6 +239,13 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     const auto rhs = reg(rt);
     const auto effective = lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm));
 
+    const bool control_transfer =
+        opcode == 0x01u || opcode == 0x02u || opcode == 0x03u ||
+        (opcode >= 0x04u && opcode <= 0x07u) ||
+        opcode == 0x14u || opcode == 0x15u ||
+        (opcode == 0x00u && (function == 0x08u || function == 0x09u));
+    if (control_transfer) next_is_delay_slot_ = true;
+
     switch (opcode) {
     case 0x00: // SPECIAL
         switch (function) {
@@ -395,6 +402,40 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x0D: set_reg(rt, lhs | immediate); break;
     case 0x0E: set_reg(rt, lhs ^ immediate); break;
     case 0x0F: set_reg(rt, sign_extend32(static_cast<std::uint32_t>(immediate) << 16)); break;
+    case 0x10: { // COP0: system control, TLB and exception return
+        const auto cop_rs = rs;
+        if (cop_rs == 0x00u) { // MFC0
+            set_reg(rt, sign_extend32(static_cast<std::uint32_t>(cp0_.read(static_cast<std::uint8_t>(rd)))));
+        } else if (cop_rs == 0x04u) { // MTC0
+            cp0_.write(static_cast<std::uint8_t>(rd), rhs);
+        } else if (cop_rs == 0x10u) {
+            switch (function) {
+            case 0x01: cp0_.tlb_read(); break;       // TLBR
+            case 0x02: cp0_.tlb_write_indexed(); break; // TLBWI
+            case 0x06: cp0_.tlb_write_random(); break;  // TLBWR
+            case 0x08: cp0_.tlb_probe(); break;      // TLBP
+            case 0x18: { // ERET
+                const auto status = cp0_.read(12);
+                if ((status & 4u) != 0) {
+                    pc_ = cp0_.read(30);
+                    cp0_.write(12, status & ~4ull);
+                } else {
+                    pc_ = cp0_.epc();
+                    cp0_.write(12, status & ~2ull);
+                }
+                next_pc_ = pc_ + 4u;
+                next_is_delay_slot_ = false;
+                exception_ = Exception::None;
+                halted_ = false;
+                break;
+            }
+            default: raise(Exception::ReservedInstruction); break;
+            }
+        } else {
+            raise(Exception::ReservedInstruction);
+        }
+        break;
+    }
     case 0x14: // BEQL: annul the delay slot when not taken
         if (lhs == rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2);
         else { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
@@ -419,7 +460,12 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x24: { std::uint64_t v{}; if (load(effective, 1, v, false)) set_reg(rt, v); break; }
     case 0x25: { std::uint64_t v{}; if (load(effective, 2, v, false)) set_reg(rt, v); break; }
     case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
-    case 0x2F: break; // CACHE: cache operation is modelled as a timing-neutral hint until cache hardware exists
+    case 0x2F: { // CACHE
+        std::uint32_t p{};
+        if (translate(effective, CpuRegisters::Access::Read, p))
+            cache_.operate(static_cast<std::uint8_t>(rt), p);
+        break;
+    }
     case 0x33: break; // PREF: prefetch hint; no architectural register result
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
     case 0x1A: { // LDL, big-endian
