@@ -1,25 +1,28 @@
 # VR4300 CPU
 
-The N64's NEC VR4300 is a MIPS III-compatible 64-bit processor. The first implementation stage is a portable instruction interpreter attached to the N64 system bus.
+The N64's NEC VR4300 is a MIPS III-compatible 64-bit processor. Jumbo64 uses a portable instruction interpreter with separate CP0/TLB and cache components.
 
-## Implemented initial subset
+## Implemented foundations
 
-- 32-bit integer shifts and variable shifts: SLL/SRL/SRA and SLLV/SRLV/SRAV.
-- Register jumps: JR and JALR; conditional moves MOVZ/MOVN; SYNC.
-- Integer arithmetic and logic: ADD/ADDU, SUB/SUBU, AND/OR/XOR/NOR, SLT/SLTU; MULT/MULTU, DIV/DIVU and HI/LO transfers.
-- 64-bit arithmetic subset: DADD/DADDU, DSUB/DSUBU, DADDI/DADDIU, variable and immediate 64-bit shifts.
-- Immediate operations: ADDI/ADDIU, SLTI/SLTIU, ANDI/ORI/XORI/LUI.
-- Control flow: J/JAL, BEQ/BNE/BLEZ/BGTZ, BEQL/BNEL and REGIMM BLTZ/BGEZ link/likely variants, including delay slots and annulment.
-- Integer memory operations: LB/LBU, LH/LHU, LW/LWU, LD, SB/SH/SW/SD and big-endian LWL/LWR/LDL/LDR/SWL/SWR/SDL/SDR merge operations.
-- Direct KSEG0/KSEG1 address mapping to physical memory.
-- CACHE and PREF hints are decoded without architectural register effects; unsupported instructions, arithmetic overflow, and misaligned aligned-access operations stop with diagnostic state.
+- 64-bit general-purpose registers, HI/LO, and 64-bit program-counter state.
+- CP0 register access through MFC0/MTC0 and DMFC0/DMTC0.
+- CP0 Index, Random, EntryLo0/1, Context, PageMask, Wired, BadVAddr, Count, EntryHi, Compare, Status, Cause, EPC, PRId and ErrorEPC state.
+- 32-entry TLB with 4 KiB paired pages, ASID/global matching, valid/dirty checks, TLBP/TLBR/TLBWI/TLBWR and TLB refill/fault classification.
+- 32-bit compatibility virtual segments, including direct-mapped KSEG0/KSEG1 and TLB-translated kuseg/ksseg/kseg3 regions. Virtual addresses are held in 64-bit registers; physical bus addresses are 32-bit.
+- Basic exception state capture (Cause, EPC, BadVAddr, Context, EntryHi), BEV-dependent exception vectors, ERET, delay-slot indication, and CP0 Count/Compare timer interrupt pending.
+- Separate cache implementation in `cpu_cache.hpp/.cpp`: 16 KiB instruction cache and 8 KiB data cache, 16-byte direct-mapped lines, instruction fetch caching, data caching, write-through stores and cache-line invalidation.
+- 64-bit DMULT/DMULTU and DDIV/DDIVU with 128-bit HI:LO products and signed/unsigned quotient/remainder behavior.
+- Existing 32-bit MULT/MULTU/DIV/DIVU and 64-bit DADD/DSUB/DADDI families.
 
-This remains an incomplete VR4300 implementation, not a complete CPU. The integer decoder is being expanded in stages. COP0, TLB/address translation, exception vectors and interrupt entry, LL/SC reservation semantics, the floating-point COP1/FPU, cache behavior, and complete cycle timing remain outstanding. The current 32-bit virtual-PC model also needs to be widened before the processor can faithfully represent the complete 64-bit MIPS III address space. It is not yet sufficient to boot commercial N64 software.
+## Important limitations
+
+This is a functional foundation, not cycle-accurate R4300 hardware yet. The TLB currently models 32 entries and variable page masks, but needs further validation against R4300 edge cases and test ROMs. The CPU cache is a write-through functional model; it does not yet reproduce the R4300's exact cache tag states, dirty/writeback behavior, cache isolation, cache error handling, or cycle penalties. CP0 exception entry records architectural state and vectors, but interrupt timing, nested exception edge cases, and full handler execution semantics still need dedicated testing. The current virtual-address model focuses on the R4300's 32-bit compatibility segments, not a general-purpose 64-bit MIPS address-space implementation.
+
+The COP1/FPU, LL/SC reservation behavior, full interrupt controller integration, bus/cache timing, and many implementation-specific CPU details remain outstanding. The CPU is not yet sufficient to boot commercial N64 software.
 
 ## Next CPU milestones
 
-1. Complete the integer instruction set, including REGIMM branches, multiply/divide, HI/LO transfer, unaligned loads/stores, and full MIPS III 64-bit operations.
-2. Add CP0 registers, exception/interrupt entry, and delay-slot exception semantics.
-3. Implement the R4300 TLB and virtual address translation.
-4. Add cache and bus timing behavior, then the floating-point unit and COP1.
-5. Add instruction-level tests and CPU test ROMs before integrating the boot ROM path.
+1. Validate CP0/TLB behavior against CPU test ROMs, including page masks, ASIDs, invalid/modified faults and exception delay slots.
+2. Implement cache writeback/isolation semantics and timing.
+3. Add LL/SC, the COP1/FPU, and complete exception/interrupt behavior.
+4. Integrate the CPU with the boot ROM, RCP and peripherals, then test commercial software.
