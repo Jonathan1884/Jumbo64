@@ -124,6 +124,27 @@ public:
         for (const auto& device : devices_) result.push_back(device.name);
         return result;
     }
+    QHash<QString, double> levels() {
+        QHash<QString, double> result;
+        for (const auto& entry : devices_) {
+            if (FAILED(entry.device->Poll())) entry.device->Acquire();
+            DIJOYSTATE2 state{};
+            if (FAILED(entry.device->GetDeviceState(sizeof(state), &state))) continue;
+            for (DWORD button = 0; button < 128; ++button)
+                result[QStringLiteral("Button %1").arg(button + 1)] =
+                    std::max(result.value(QStringLiteral("Button %1").arg(button + 1)),
+                             (state.rgbButtons[button] & 0x80) ? 1.0 : 0.0);
+            const double x = state.lX / 32767.0;
+            const double y = -state.lY / 32767.0;
+            result["Left Stick X+"] = std::max(result.value("Left Stick X+"), std::max(0.0, x));
+            result["Left Stick X-"] = std::max(result.value("Left Stick X-"), std::max(0.0, -x));
+            result["Left Stick Y-"] = std::max(result.value("Left Stick Y-"), std::max(0.0, y));
+            result["Left Stick Y+"] = std::max(result.value("Left Stick Y+"), std::max(0.0, -y));
+            result["Left Trigger"] = std::max(result.value("Left Trigger"),
+                std::max({0.0, state.rglSlider[0] / 32767.0, state.lZ / 32767.0}));
+        }
+        return result;
+    }
     QString poll() {
         for (const auto& entry : devices_) {
             if (FAILED(entry.device->Poll())) entry.device->Acquire();
@@ -464,7 +485,10 @@ private:
             "D-pad Left", "D-pad Right", "Left Stick X-", "Left Stick X+", "Left Stick Y-",
             "Left Stick Y+", "Right Stick X-", "Right Stick X+", "Right Stick Y-",
             "Right Stick Y+", "Left Trigger", "Right Trigger", "Mouse Left", "Mouse Right",
-            "Mouse Middle", "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
+            "Mouse Middle", "Button 1", "Button 2", "Button 3", "Button 4",
+            "Button 5", "Button 6", "Button 7", "Button 8", "Button 9", "Button 10",
+            "Button 11", "Button 12", "Button 13", "Button 14", "Button 15", "Button 16",
+            "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
             "Keyboard: S", "Keyboard: D", "Keyboard: Up", "Keyboard: Down",
             "Keyboard: Left", "Keyboard: Right"
         };
@@ -530,6 +554,11 @@ private:
                 levels["Left Trigger"] = std::max(levels.value("Left Trigger"), gamepad.bLeftTrigger / 255.0);
                 levels["Right Trigger"] = std::max(levels.value("Right Trigger"), gamepad.bRightTrigger / 255.0);
             }
+#endif
+#ifdef Q_OS_WIN
+            const auto directInputLevels = DirectInputManager::instance().levels();
+            for (auto it = directInputLevels.cbegin(); it != directInputLevels.cend(); ++it)
+                levels[it.key()] = std::max(levels.value(it.key()), it.value());
 #endif
 #ifdef JUMBO64_HAS_SDL3
             if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
