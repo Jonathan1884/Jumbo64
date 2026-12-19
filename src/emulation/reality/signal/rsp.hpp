@@ -42,6 +42,8 @@ private:
     std::array<std::array<std::uint16_t, 8>, 32> vr_{};
     std::array<std::int64_t, 8> accumulator_{};
     std::uint16_t vco_{0};
+    std::uint16_t vcc_{0};
+    std::uint8_t vce_{0};
     std::array<std::uint8_t, 4096> dmem_{};
     std::array<std::uint8_t, 4096> imem_{};
     std::uint32_t hi_{0};
@@ -60,6 +62,8 @@ private:
     void write32_dmem(std::uint32_t address, std::uint32_t value) noexcept;
     void execute(std::uint32_t instruction, std::uint16_t instruction_pc);
     void execute_vector(std::uint32_t instruction);
+    std::uint16_t read_vector_bytes(std::uint8_t reg, std::uint8_t byte_offset) const noexcept;
+    void write_vector_bytes(std::uint8_t reg, std::uint8_t byte_offset, std::uint16_t value) noexcept;
     void unsupported() noexcept;
 };
 
