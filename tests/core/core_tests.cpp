@@ -72,6 +72,12 @@ int main() {
     CHECK(cpu.exception() == Cpu::Exception::AddressErrorLoad);
     CHECK(cpu.bad_vaddr() == 0x101u && cpu.fault_pc() == virtual_code_base);
 
+    cpu.reset();
+    cpu.set_pc(virtual_code_base + 2u);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::AddressErrorFetch);
+    CHECK(cpu.bad_vaddr() == virtual_code_base + 2u);
+
     std::vector<int> order;
     auto& scheduler = emulator.console().scheduler();
     [[maybe_unused]] const auto first_event =
