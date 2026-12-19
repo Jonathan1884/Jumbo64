@@ -29,6 +29,30 @@
         "JUMBO64_BUILD_APP": "OFF",
         "JUMBO64_BUILD_TESTS": "OFF"
       }
+    },
+    {
+      "name": "linux-armhf-core",
+      "displayName": "Linux armhf (cross-compile core)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "toolchainFile": "${sourceDir}/toolchain/linux-armhf.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JUMBO64_BUILD_APP": "OFF",
+        "JUMBO64_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "linux-aarch64-core",
+      "displayName": "Linux aarch64 (cross-compile core)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "toolchainFile": "${sourceDir}/toolchain/linux-aarch64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JUMBO64_BUILD_APP": "OFF",
+        "JUMBO64_BUILD_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -39,6 +63,14 @@
     {
       "name": "linux-riscv64-core",
       "configurePreset": "linux-riscv64-core"
+    },
+    {
+      "name": "linux-armhf-core",
+      "configurePreset": "linux-armhf-core"
+    },
+    {
+      "name": "linux-aarch64-core",
+      "configurePreset": "linux-aarch64-core"
     }
   ]
 }
