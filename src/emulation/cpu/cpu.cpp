@@ -158,7 +158,8 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
                       std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)) >> (lhs & 31u)))); break; // SRAV
         case 0x08: next_pc_ = static_cast<std::uint32_t>(lhs); break; // JR
         case 0x09: set_reg(rd, sign_extend32(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
-        case 0x0D: raise(Exception::ReservedInstruction); break; // BREAK (exception plumbing pending)
+        case 0x0C: raise(Exception::SystemCall); break; // SYSCALL
+        case 0x0D: raise(Exception::Breakpoint); break; // BREAK
         case 0x20: case 0x22: { // ADD / SUB with overflow
             const auto a = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
             const auto b = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)));
