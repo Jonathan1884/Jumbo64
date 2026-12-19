@@ -98,6 +98,8 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
     const int old_round = std::fegetround();
     std::feclearexcept(FE_ALL_EXCEPT);
     std::fesetround(rounding_mode(fcr31_));
+    if (single && fn == 0x21u) { write_double(fd, fr, std::bit_cast<std::uint64_t>(static_cast<double>(a32))); std::fesetround(old_round); return true; }
+    if (dbl && fn == 0x20u) { write_single(fd, fr, std::bit_cast<std::uint32_t>(static_cast<float>(a64))); std::fesetround(old_round); return true; }
     if (single) {
         float out = 0.0f;
         switch (fn) {
