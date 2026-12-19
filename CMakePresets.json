@@ -1,0 +1,44 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "linux-ppc64el-core",
+      "displayName": "Linux ppc64el (cross-compile core)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "toolchainFile": "${sourceDir}/toolchain/linux-ppc64el.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JUMBO64_BUILD_APP": "OFF",
+        "JUMBO64_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "linux-riscv64-core",
+      "displayName": "Linux riscv64 (cross-compile core)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "toolchainFile": "${sourceDir}/toolchain/linux-riscv64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JUMBO64_BUILD_APP": "OFF",
+        "JUMBO64_BUILD_TESTS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "linux-ppc64el-core",
+      "configurePreset": "linux-ppc64el-core"
+    },
+    {
+      "name": "linux-riscv64-core",
+      "configurePreset": "linux-riscv64-core"
+    }
+  ]
+}
