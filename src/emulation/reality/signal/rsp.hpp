@@ -30,6 +30,9 @@ public:
     [[nodiscard]] std::uint32_t reg(std::uint8_t index) const noexcept;
     void set_reg(std::uint8_t index, std::uint32_t value) noexcept;
     [[nodiscard]] std::uint16_t vector_element(std::uint8_t reg, std::uint8_t element) const noexcept;
+    [[nodiscard]] std::uint16_t vco() const noexcept { return vco_; }
+    [[nodiscard]] std::uint16_t vcc() const noexcept { return vcc_; }
+    [[nodiscard]] std::uint8_t vce() const noexcept { return vce_; }
     void set_vector_element(std::uint8_t reg, std::uint8_t element, std::uint16_t value) noexcept;
 
     [[nodiscard]] std::uint8_t read_dmem(std::uint16_t address) const noexcept;
