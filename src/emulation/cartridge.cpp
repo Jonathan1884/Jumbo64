@@ -15,8 +15,8 @@ std::uint32_t read_be32(const std::vector<std::uint8_t>& data, std::size_t offse
 }
 
 void Cartridge::load(std::vector<std::uint8_t> image) {
-    if (image.size() < 0x1000u || (image.size() & 3u) != 0)
-        throw std::invalid_argument("Cartridge image must be at least 4 KiB and a multiple of four bytes.");
+    if (image.size() < 0x1000u || image.size() > WindowSize || (image.size() & 3u) != 0)
+        throw std::invalid_argument("Cartridge image must be 4 KiB–64 MiB and a multiple of four bytes.");
 
     const auto magic = read_be32(image, 0);
     if (magic == 0x37804012u) {
