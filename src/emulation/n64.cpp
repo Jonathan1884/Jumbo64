@@ -14,12 +14,17 @@ N64::N64(bool attach_64dd)
     mi_ = std::make_shared<MipsInterface>([this](bool pending) {
         cpu_.set_mi_interrupt_pending(pending);
     });
+    sp_ = std::make_shared<SignalProcessor>(bus_, [this](bool asserted) {
+        mi_->set_interrupt(MipsInterface::Interrupt::SignalProcessor, asserted);
+    });
     configure_memory_map();
 }
 
 void N64::configure_memory_map() {
     memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
+    memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
+    memory_map_.map_device(0x04040000u, SignalProcessor::RegisterSize, sp_, SignalProcessor::RegisterOffset);
     if (disk_drive_) {
         memory_map_.map_device(DiskDriveExpansionBase,
                                static_cast<std::uint32_t>(disk_drive_->expansion_ram_size()),
@@ -35,6 +40,7 @@ void N64::reset() {
     rdram_->clear();
     if (disk_drive_)
         disk_drive_->reset();
+    sp_->reset();
     mi_->reset();
     scheduler_.reset();
     cpu_.reset();
