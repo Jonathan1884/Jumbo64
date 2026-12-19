@@ -98,6 +98,35 @@ int main() {
     CHECK((bus.read32(0x04040010u) & 1u) != 0); // Single-step reasserts HALT.
 
 
+    // Reality Display Processor command FIFO: set image, fill color,
+    // fill rectangle, update CURRENT, and assert DP interrupt on FullSync.
+    bus.write64(0x00000800u, 0x3F10000300001000ull); // RGBA16, width 4, image at 0x1000.
+    bus.write64(0x00000808u, 0x37000000F80107C1ull); // SetFillColor.
+    bus.write64(0x00000810u, 0x3600000000003010ull); // Fill rectangle (0,0)-(4,4).
+    bus.write64(0x00000818u, 0x2900000000000000ull); // FullSync.
+    bus.write32(0x04100000u, 0x00000800u); // DP_START.
+    bus.write32(0x04100004u, 0x00000820u); // DP_END starts FIFO processing.
+    CHECK(emulator.console().dp().current() == 0x820u);
+    CHECK(emulator.console().dp().commands_executed() == 4u);
+    CHECK(emulator.console().dp().color_image_address() == 0x1000u);
+    CHECK(emulator.console().dp().color_image_width() == 4u);
+    CHECK(bus.read16(0x1000u) == 0xF801u);
+    CHECK(bus.read16(0x1002u) == 0x07C1u);
+    CHECK(bus.read16(0x1006u) == 0x07C1u);
+    CHECK((bus.read32(0x04300008u) & (1u << 5)) != 0);
+
+    // XBUS mode consumes the same 64-bit command stream from RSP DMEM.
+    emulator.console().mi().set_interrupt(MipsInterface::Interrupt::DisplayProcessor, false);
+    const std::uint64_t dmem_fill_color = 0x37000000ABCDEF01ull;
+    for (unsigned i = 0; i < 8; ++i)
+        emulator.console().sp().rsp().write_dmem(static_cast<std::uint16_t>(0x100u + i),
+            static_cast<std::uint8_t>(dmem_fill_color >> ((7u - i) * 8u)));
+    bus.write32(0x0410000Cu, 0x00000002u); // Set XBUS_DMEM.
+    bus.write32(0x04100000u, 0x00000100u);
+    bus.write32(0x04100004u, 0x00000108u);
+    CHECK(emulator.console().dp().commands_executed() == 5u);
+    CHECK(emulator.console().dp().fill_color() == 0xABCDEF01u);
+
     // RSP vector multiply/accumulate and compare/clip behavior.
     Rsp vector_rsp;
     vector_rsp.reset();
