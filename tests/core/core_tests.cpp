@@ -555,7 +555,7 @@ int main() {
     fpu.write_control(31, (1u << 24) | (1u << 25)); // FS is bit 24; bit 25 is reserved.
     CHECK((fpu.read_control(31) & (1u << 24)) != 0);
     CHECK((fpu.read_control(31) & (1u << 25)) == 0);
-    CHECK(fpu.read_control(0) != 0 && fpu.read_control(1) == 0);
+    CHECK(fpu.read_control(0) == 0x00000B00u && fpu.read_control(1) == 0);
 
     // FR=0 double values are assembled from even/odd FGR low words.
     fpu.reset();
@@ -585,6 +585,20 @@ int main() {
     const auto round_l_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (12u << 6) | 0x08u;
     CHECK(fpu.execute(round_l_s, false));
     CHECK(fpu.read_double(12, false) == 3u);
+
+    // CVT.S.S and CVT.D.D are reserved-format combinations on the VR4300.
+    fpu.reset();
+    const auto cvt_s_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (2u << 6) | 0x20u;
+    CHECK(fpu.execute(cvt_s_s, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+
+    // ROUND.W uses round-to-nearest-even regardless of the FCR31 RM setting.
+    fpu.reset();
+    fpu.write_control(31, 1u); // RM=round toward zero.
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2.5f));
+    const auto round_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (2u << 6) | 0x0Cu;
+    CHECK(fpu.execute(round_w_s, false));
+    CHECK(fpu.read_single(2, false) == 2u); // Exact tie to even.
 
     // Integer-format sources convert to both IEEE formats.
     fpu.write_single(13, false, 42u);
