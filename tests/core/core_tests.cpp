@@ -540,9 +540,9 @@ int main() {
     const auto cvt_s_d = (0x11u << 26) | (17u << 21) | (4u << 11) | (6u << 6) | 0x20u;
     CHECK(fpu.execute(cvt_s_d, false));
     CHECK(std::bit_cast<float>(fpu.read_single(6, false)) == 12.5f);
-    fpu.write_control(31, (1u << 25) | (1u << 24)); // FS is bit 25; bit 24 is reserved.
-    CHECK((fpu.read_control(31) & (1u << 25)) != 0);
-    CHECK((fpu.read_control(31) & (1u << 24)) == 0);
+    fpu.write_control(31, (1u << 24) | (1u << 25)); // FS is bit 24; bit 25 is reserved.
+    CHECK((fpu.read_control(31) & (1u << 24)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 25)) == 0);
     CHECK(fpu.read_control(0) != 0 && fpu.read_control(1) == 0);
 
     // FR=0 double values are assembled from even/odd FGR low words.
@@ -606,7 +606,7 @@ int main() {
 
     // FS flushes denormal results to the directed-rounding minimum normal or signed zero.
     fpu.reset();
-    fpu.write_control(31, 1u << 25);
+    fpu.write_control(31, 1u << 24);
     fpu.write_single(1, false, 1u); // Smallest positive subnormal.
     fpu.write_single(2, false, 0u);
     const auto add_subnormal = (0x11u << 26) | (16u << 21) | (2u << 16) |
