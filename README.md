@@ -128,7 +128,7 @@ ctest --test-dir build --output-on-failure
 
 ## Hardware development status
 
-The VR4300 interpreter now covers a broader MIPS III integer subset: register/immediate arithmetic, shifts, conditional moves, multiply/divide and HI/LO transfers, REGIMM branches, delay slots, aligned and unaligned integer memory operations, and basic fault reporting. It is **not yet a complete VR4300**: COP0/TLB and 64-bit virtual addressing, architectural exception/interrupt entry, COP1/FPU, LL/SC, cache behavior, and full timing remain outstanding. The current core is not yet bootable.
+The VR4300 interpreter now has 64-bit GPR/PC state, CP0 register access, a 32-entry TLB with 32-bit compatibility-segment translation, basic exception state/vector setup, CP0 Count/Compare timing, and separate I/D cache components. The cache model currently uses 16 KiB instruction and 8 KiB data caches with write-through behavior; it is not yet cycle-accurate. DMULT/DMULTU/DDIV/DDIVU are implemented alongside the earlier integer instruction subset. COP1/FPU, LL/SC, full exception/interrupt execution, cache writeback/isolation behavior, and detailed timing remain outstanding. The current core is not yet bootable.
 
 The long-term accessory roadmap starts with the developer-only Wide-Boy 64 AGB profile (planned to support GB, GBC, and GBA software); the CGB profile is deferred until later. See `src/emulation/gameboy/README.md`. The Game Boy artwork is registered in the Qt resources, but handheld emulation and Wide-Boy integration have not been implemented.
 
