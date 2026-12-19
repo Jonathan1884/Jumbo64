@@ -16,7 +16,9 @@ public:
         AddressErrorLoad,
         AddressErrorStore,
         ReservedInstruction,
-        ArithmeticOverflow
+        ArithmeticOverflow,
+        SystemCall,
+        Breakpoint
     };
 
     explicit Cpu(SystemBus& bus) noexcept;
