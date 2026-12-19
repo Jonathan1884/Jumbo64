@@ -25,7 +25,7 @@ public:
     void write16(std::uint32_t physical_address, std::uint16_t value);
     void write32(std::uint32_t physical_address, std::uint32_t value);
     void write64(std::uint32_t physical_address, std::uint64_t value);
-    void operate(std::uint8_t operation, std::uint32_t physical_address) noexcept;
+    void operate(std::uint8_t operation, std::uint32_t physical_address, std::uint32_t* tag_lo = nullptr) noexcept;
 
 private:
     static constexpr std::size_t LineSize = 16;
@@ -48,6 +48,8 @@ private:
     template<std::size_t N>
     [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address, bool fill);
     void writeback(Line& item) noexcept;
+    [[nodiscard]] std::uint32_t load_tag(bool instruction_cache, std::uint32_t address) const noexcept;
+    void store_tag(bool instruction_cache, std::uint32_t address, std::uint32_t tag_lo) noexcept;
     template<std::size_t N>
     void invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
     template<std::size_t N>

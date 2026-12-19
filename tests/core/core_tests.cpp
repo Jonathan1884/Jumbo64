@@ -374,6 +374,38 @@ int main() {
     CHECK(bus.read32(0x00008000u) == 0x12345678u);
     CHECK(cpu.reg(5) == 0xCAFED00Du);
 
+    // VR4300 CACHE Index_Load_Tag / Index_Store_Tag and CP0 TagLo/TagHi.
+    cpu.caches().reset();
+    bus.write32(0x0010C000u, 0x10203040u);
+    CHECK(cpu.caches().fetch32(0x0010C000u) == 0x10203040u);
+    std::uint32_t tag_lo = 0;
+    cpu.caches().operate(0x04u, 0x0010C000u, &tag_lo);
+    CHECK(tag_lo == (((0x0010C000u >> 4) & 0x0FFFFF00u) | 0x80u));
+    tag_lo = ((0x00110000u >> 4) & 0x0FFFFF00u) | 0x80u;
+    cpu.caches().operate(0x08u, 0x0010C000u, &tag_lo);
+    tag_lo = 0;
+    cpu.caches().operate(0x04u, 0x0010C000u, &tag_lo);
+    CHECK(tag_lo == (((0x00110000u >> 4) & 0x0FFFFF00u) | 0x80u));
+
+    cpu.caches().reset();
+    bus.write32(0x0010E000u, 0x55667788u);
+    CHECK(cpu.caches().read32(0x0010E000u) == 0x55667788u);
+    tag_lo = 0;
+    cpu.caches().operate(0x05u, 0x0010E000u, &tag_lo);
+    CHECK(tag_lo == (((0x0010E000u >> 4) & 0x0FFFFF00u) | 0x80u));
+    tag_lo = ((0x00110000u >> 4) & 0x0FFFFF00u) | 0xC0u;
+    cpu.caches().operate(0x09u, 0x0010E000u, &tag_lo);
+    tag_lo = 0;
+    cpu.caches().operate(0x05u, 0x0010E000u, &tag_lo);
+    CHECK(tag_lo == (((0x00110000u >> 4) & 0x0FFFFF00u) | 0xC0u));
+
+    CpuRegisters tag_registers;
+    tag_registers.reset();
+    tag_registers.write(28, 0xFFFFFFFFu);
+    tag_registers.write(29, 0xFFFFFFFFu);
+    CHECK(tag_registers.read(28) == 0x0FFFFFC0u);
+    CHECK(tag_registers.read(29) == 0u);
+
     // D-cache is write-back: bus memory is updated on explicit writeback
     // or dirty-line eviction, not immediately on every cached store.
     cpu.caches().reset();

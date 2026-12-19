@@ -41,7 +41,7 @@ std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
 void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     if (index >= cp0_.size()) return;
     switch (index) {
-    case 1: case 8: case 15: case 16: case 17: case 18: case 19:
+    case 1: case 8: case 15: case 16: case 17: case 18: case 19: case 29:
         return;
     case 0: cp0_[0] = value & 0x1Full; break;
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
@@ -62,6 +62,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
         cp0_[13] = (cp0_[13] & ~0x300ull) | (value & 0x300ull);
         break;
     case 14: cp0_[14] = value; break;
+    case 28: cp0_[28] = static_cast<std::uint32_t>(value) & 0x0FFFFFC0u; break; // TagLo
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
     case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 7ull); break;
     case 4: cp0_[4] = (cp0_[4] & 0x007FFFF0ull) | (value & ~0x007FFFF0ull); break;

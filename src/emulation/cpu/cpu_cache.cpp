@@ -180,11 +180,36 @@ void CpuCache::index_invalidate(std::array<Line, N>& cache, std::uint32_t addres
     item.dirty = false;
 }
 
-void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
+std::uint32_t CpuCache::load_tag(bool instruction_cache, std::uint32_t address) const noexcept {
+    const auto index = instruction_cache
+        ? ((address >> 4) & (InstructionLines - 1))
+        : ((address >> 4) & (DataLines - 1));
+    const auto& item = instruction_cache ? instruction_[index] : data_[index];
+    const std::uint32_t state = !item.valid ? 0u :
+        instruction_cache ? 2u : (item.dirty ? 3u : 2u);
+    return ((item.tag >> 4) & 0x0FFFFF00u) | (state << 6);
+}
+
+void CpuCache::store_tag(bool instruction_cache, std::uint32_t address, std::uint32_t tag_lo) noexcept {
+    const auto index = instruction_cache
+        ? ((address >> 4) & (InstructionLines - 1))
+        : ((address >> 4) & (DataLines - 1));
+    auto& item = instruction_cache ? instruction_[index] : data_[index];
+    const auto state = (tag_lo >> 6) & 3u;
+    const auto index_mask = static_cast<std::uint32_t>(
+        ((instruction_cache ? InstructionLines : DataLines) - 1) << 4);
+    item.tag = ((tag_lo & 0x0FFFFF00u) << 4) | (address & index_mask);
+    item.valid = instruction_cache ? state == 2u : (state == 2u || state == 3u);
+    item.dirty = !instruction_cache && state == 3u;
+    if (!item.valid) item.dirty = false;
+}
+
+void CpuCache::operate(std::uint8_t operation, std::uint32_t address, std::uint32_t* tag_lo) noexcept {
     switch (operation & 0x1Fu) {
     // Primary instruction-cache operations.
     case 0x00: index_invalidate(instruction_, address, false); break; // Index invalidate
-    case 0x04: break; // Index load tag requires CP0 TagLo/TagHi modeling
+    case 0x04: if (tag_lo) *tag_lo = load_tag(true, address); break; // Index load tag
+    case 0x08: if (tag_lo) store_tag(true, address, *tag_lo); break; // Index store tag
     case 0x10: invalidate(instruction_, address, false); break;       // Hit invalidate
     case 0x14: { // Hit invalidate/fill
         invalidate(instruction_, address, false);
@@ -194,7 +219,8 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     }
     // Primary data-cache operations.
     case 0x01: index_invalidate(data_, address, true); break; // Index writeback invalidate
-    case 0x05: break; // Index load tag requires CP0 TagLo/TagHi modeling
+    case 0x05: if (tag_lo) *tag_lo = load_tag(false, address); break; // Index load tag
+    case 0x09: if (tag_lo) store_tag(false, address, *tag_lo); break; // Index store tag
     case 0x11: invalidate(data_, address, false); break; // Hit invalidate
     case 0x15: invalidate(data_, address, true); break;  // Hit writeback invalidate
     case 0x19: { // Hit writeback (does not allocate on a miss)

@@ -532,8 +532,11 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x2F: { // CACHE
         std::uint32_t p{};
-        if (translate(effective, CpuRegisters::Access::Read, p))
-            cache_.operate(static_cast<std::uint8_t>(rt), p);
+        if (translate(effective, CpuRegisters::Access::Read, p)) {
+            auto tag_lo = static_cast<std::uint32_t>(cp0_.read(28));
+            cache_.operate(static_cast<std::uint8_t>(rt), p, &tag_lo);
+            cp0_.write(28, tag_lo);
+        }
         break;
     }
     case 0x33: break; // PREF: prefetch hint; no architectural register result
