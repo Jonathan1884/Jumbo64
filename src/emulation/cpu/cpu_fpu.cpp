@@ -10,9 +10,9 @@
 
 namespace jumbo64::emulation {
 namespace {
-constexpr std::uint32_t FsBit = 1u << 25;
+constexpr std::uint32_t FsBit = 1u << 24;
 constexpr std::uint32_t ConditionBit = 1u << 23;
-constexpr std::uint32_t Fcr31WritableMask = 0x0283FFFFu;
+constexpr std::uint32_t Fcr31WritableMask = 0x0183FFFFu;
 
 int rounding_mode(std::uint32_t fcr) noexcept {
     switch (fcr & 3u) {
