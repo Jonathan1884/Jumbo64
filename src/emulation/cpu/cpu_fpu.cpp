@@ -84,7 +84,18 @@ bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
     const auto a64 = std::bit_cast<double>(read_double(fs, fr));
     const auto b64 = std::bit_cast<double>(read_double(ft, fr));
     std::uint32_t cause = 0;
-    if (fn >= 0x30u && (single || dbl)) {\n        const bool unordered = single ? (std::isnan(a32) || std::isnan(b32)) : (std::isnan(a64) || std::isnan(b64));\n        const bool less = !unordered && (single ? a32 < b32 : a64 < b64);\n        const bool equal = !unordered && (single ? a32 == b32 : a64 == b64);\n        const auto predicate = fn & 15u;\n        const bool invalid = unordered && ((predicate & 8u) != 0 || (predicate & 1u) != 0);\n        if (invalid) signal(CauseInvalid);\n        const bool result = ((predicate & 1u) && unordered) || ((predicate & 2u) && less) || ((predicate & 4u) && equal);\n        fcr31_ = (fcr31_ & ~(1u << 23)) | (result ? (1u << 23) : 0u);\n        return true;\n    }\n    const int old_round = std::fegetround();
+    if (fn >= 0x30u && (single || dbl)) {
+        const bool unordered = single ? (std::isnan(a32) || std::isnan(b32)) : (std::isnan(a64) || std::isnan(b64));
+        const bool less = !unordered && (single ? a32 < b32 : a64 < b64);
+        const bool equal = !unordered && (single ? a32 == b32 : a64 == b64);
+        const auto predicate = fn & 15u;
+        const bool invalid = unordered && ((predicate & 8u) != 0 || (predicate & 1u) != 0);
+        if (invalid) signal(CauseInvalid);
+        const bool result = ((predicate & 1u) && unordered) || ((predicate & 2u) && less) || ((predicate & 4u) && equal);
+        fcr31_ = (fcr31_ & ~(1u << 23)) | (result ? (1u << 23) : 0u);
+        return true;
+    }
+    const int old_round = std::fegetround();
     std::fesetround(rounding_mode(fcr31_));
     if (single) {
         float out = 0.0f;
