@@ -28,15 +28,8 @@ CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
     const auto index = (base / LineSize) % cache.size();
     auto& item = cache[index];
-    if (isolated_ && ((N == InstructionLines) == isolate_instruction_)) {
-        if (!item.valid) {
-            item.bytes.fill(0);
-            item.tag = base;
-            item.valid = true;
-            item.dirty = false;
-        }
-        return item;
-    }
+    if (isolated_ && ((N == InstructionLines) == isolate_instruction_))
+        return item; // Isolation accesses the data array without changing tag/state.
     if (!item.valid || item.tag != base) {
         if constexpr (N == DataLines) writeback(item);
         if (fill) {
