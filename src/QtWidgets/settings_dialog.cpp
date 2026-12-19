@@ -33,6 +33,10 @@
 #include <QUrl>
 #include <QPixmap>
 #include <QKeyEvent>
+#include <QKeySequence>
+#include <QMouseEvent>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
 #include <QOperatingSystemVersion>
 #include <algorithm>
@@ -224,12 +228,12 @@ private:
     }
 };
 
-QWidget* mapping_block(const QString& title, const QStringList& controls, QWidget* parent) {
+QWidget* mapping_block(int port, const QString& title, const QStringList& controls, QWidget* parent) {
     auto* group = new QGroupBox(title, parent);
     auto* form = new QFormLayout(group);
     for (const auto& name : controls) {
         auto* editor = new MappingEditor(group);
-        editor->setObjectName(QStringLiteral("controller/%1").arg(name));
+        editor->setObjectName(QStringLiteral("controller/%1/%2").arg(port).arg(name));
         QSettings settings;
         editor->setText(settings.value(QStringLiteral("settings/") + editor->objectName()).toString());
         form->addRow(name, editor);
@@ -252,15 +256,15 @@ QWidget* controller_page(int port, QWidget* parent = nullptr) {
 
     auto* diagramRow = new QHBoxLayout;
     auto* left = new QVBoxLayout;
-    left->addWidget(mapping_block(QObject::tr("Digital pad"), {"D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"}, page));
-    left->addWidget(mapping_block(QObject::tr("Left analog stick"), {"Stick Y− (Up)", "Stick Y+ (Down)", "Stick X− (Left)", "Stick X+ (Right)"}, page));
+    left->addWidget(mapping_block(port, QObject::tr("Digital pad"), {"D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right"}, page));
+    left->addWidget(mapping_block(port, QObject::tr("Left analog stick"), {"Stick Y− (Up)", "Stick Y+ (Down)", "Stick X− (Left)", "Stick X+ (Right)"}, page));
     auto* art = new QLabel(page);
     art->setPixmap(QPixmap(QStringLiteral(":/images/controller.png")).scaled(300, 190, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     art->setAlignment(Qt::AlignCenter);
     art->setMinimumWidth(230);
     auto* right = new QVBoxLayout;
-    right->addWidget(mapping_block(QObject::tr("Face buttons"), {"A", "B", "C-Up", "C-Down", "C-Left", "C-Right"}, page));
-    right->addWidget(mapping_block(QObject::tr("Shoulders and triggers"), {"Z trigger", "L shoulder", "R shoulder", "Analog Z"}, page));
+    right->addWidget(mapping_block(port, QObject::tr("Face buttons"), {"A", "B", "C-Up", "C-Down", "C-Left", "C-Right"}, page));
+    right->addWidget(mapping_block(port, QObject::tr("Shoulders and triggers"), {"Z trigger", "L shoulder", "R shoulder", "Analog Z"}, page));
     diagramRow->addLayout(left, 1);
     diagramRow->addWidget(art, 0, Qt::AlignCenter);
     diagramRow->addLayout(right, 1);
@@ -326,7 +330,6 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     advancedForm->addRow(tr("64DD VRAM size"), percent_slider("memory/dd_vram_scale", 10, 500, 100, tr("64DD VRAM"), advancedPage));
     advancedForm->addRow(tr("SP DMEM / IMEM size"), percent_slider("memory/sp_scale", 10, 500, 100, tr("SP memory"), advancedPage));
     advancedForm->addRow(tr("VBI frequency"), percent_slider("timing/vbi", 1, 500, 100, tr("VBI frequency"), advancedPage));
-    add_note(new QVBoxLayout, QString());
     emulationTabs->addTab(advancedPage, tr("Advanced"));
     layout->addWidget(emulationTabs);
     add_note(layout, tr("100% is the standard hardware value. Memory scaling and VBI changes are stored as preferences; the core does not yet resize hardware memory or alter its video interrupt clock."));
@@ -371,8 +374,9 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
         {"Auto / Game default", "4:3", "16:9", "16:10", "21:9", "Stretch"}, "Auto / Game default", graphicsGeneral));
     graphicsGeneral->layout()->addWidget(check("graphics/vsync", tr("Vertical synchronization (VSync)"), true, graphicsGeneral));
     graphicsGeneral->layout()->addWidget(check("graphics/fullscreen", tr("Start in fullscreen"), false, graphicsGeneral));
-    add_note(static_cast<QVBoxLayout*>(graphicsGeneral->layout()),
-        tr("Adapter enumeration will populate this list when a graphics backend is initialized. The current RDP has basic fill commands but no VI scanout or renderer backend."));
+    auto* adapterNote = new QLabel(tr("Adapter enumeration will populate this list when a graphics backend is initialized. The current RDP has basic fill commands but no VI scanout or renderer backend."), graphicsGeneral);
+    adapterNote->setWordWrap(true);
+    graphicsForm->addRow(adapterNote);
     graphicsTabs->addTab(graphicsGeneral, tr("General"));
 
     auto* postPage = new QWidget(graphicsTabs);
