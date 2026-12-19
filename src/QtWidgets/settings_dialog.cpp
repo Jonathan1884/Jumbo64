@@ -96,8 +96,23 @@ QStringList xinput_devices() {
 QStringList controller_device_names() {
     QStringList names{QStringLiteral("Auto detect"), QStringLiteral("Keyboard + Mouse")};
     names.append(xinput_devices());
-    names.append({QStringLiteral("DirectInput (backend pending)"),
-                  QStringLiteral("SDL Game Controller (backend pending)")});
+#ifdef JUMBO64_HAS_SDL3
+    if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        int count = 0;
+        SDL_JoystickID* ids = SDL_GetGamepads(&count);
+        for (int i = 0; ids && i < count; ++i) {
+            SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
+            if (!pad) continue;
+            const char* rawName = SDL_GetGamepadName(pad);
+            const QString name = QStringLiteral("SDL: ") +
+                QString::fromUtf8(rawName ? rawName : "Gamepad");
+            if (!names.contains(name)) names.push_back(name);
+            SDL_CloseGamepad(pad);
+        }
+        SDL_free(ids);
+    }
+#endif
+    names.append(QStringLiteral("DirectInput (not yet implemented)"));
     return names;
 }
 
