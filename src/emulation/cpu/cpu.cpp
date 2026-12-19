@@ -156,8 +156,9 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address) noexcept {
     case Exception::ArithmeticOverflow: code=12; break;
     case Exception::None: return;
     }
+    const bool was_exl = cp0_.exception_level();
     cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address);
-    const bool refill = (exception == Exception::TlbLoad || exception == Exception::TlbStore) && !cp0_.exception_level();
+    const bool refill = (exception == Exception::TlbLoad || exception == Exception::TlbStore) && !was_exl;
     const auto base = (cp0_.status() & (1ull << 22)) ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
     pc_ = base + (refill ? 0x200ull : 0x180ull);
     next_pc_ = pc_ + 4u;
