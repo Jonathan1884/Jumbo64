@@ -172,7 +172,7 @@ void DisplayProcessor::fill_rectangle(std::uint32_t xh, std::uint32_t yh,
             if (pixel >= max_pixels) continue;
             const auto address = color_image_address_ + pixel * bytes_per_pixel;
             if (bytes_per_pixel == 2u) {
-                const auto half = static_cast<std::uint16_t>((x & 1u) ? fill_color_ : (fill_color_ >> 16));
+                const auto half = static_cast<std::uint16_t>((pixel & 1u) ? fill_color_ : (fill_color_ >> 16));
                 bus_.write16(address, half);
             } else {
                 bus_.write32(address, fill_color_);
