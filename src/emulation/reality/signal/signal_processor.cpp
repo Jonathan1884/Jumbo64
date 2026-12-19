@@ -38,7 +38,6 @@ void SignalProcessor::reset() noexcept {
     rsp_.reset();
     sp_mem_addr_ = dram_addr_ = read_length_ = write_length_ = 0;
     status_ = StatusHalt;
-    pc_write_latch_ = 0;
     semaphore_ = 0;
     dma_busy_ = false;
     update_interrupt();
@@ -72,8 +71,9 @@ void SignalProcessor::write8(std::uint32_t offset, std::uint8_t value) {
     if (offset >= PcRegisterOffset && offset < PcRegisterOffset + PcRegisterSize) {
         const auto reg_offset = offset - PcRegisterOffset;
         const auto shift = (3u - reg_offset) * 8u;
-        pc_write_latch_ = (pc_write_latch_ & ~(0xFFu << shift)) | (static_cast<std::uint32_t>(value) << shift);
-        if (reg_offset == 3u) rsp_.set_pc(static_cast<std::uint16_t>(pc_write_latch_));
+        const auto current = static_cast<std::uint32_t>(rsp_.pc());
+        const auto merged = (current & ~(0xFFu << shift)) | (static_cast<std::uint32_t>(value) << shift);
+        rsp_.set_pc(static_cast<std::uint16_t>(merged));
         return;
     }
     if (offset < RegisterOffset || offset >= RegisterOffset + RegisterSize) return;
