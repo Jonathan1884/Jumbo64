@@ -488,6 +488,23 @@ int main() {
     cpu.caches().operate(0x14u, 0x0000B000u);
     CHECK(cpu.caches().fetch32(0x0000B000u) == 0xAABBCCDDu);
 
+    // CPU COP1 transfer and arithmetic opcodes are wired to the FPU register file.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22)); // CU1 + BEV.
+    cpu.set_reg(1, std::bit_cast<std::uint32_t>(1.5f));
+    cpu.set_reg(2, std::bit_cast<std::uint32_t>(2.25f));
+    const std::uint32_t cpu_cop1_program[] = {
+        (0x11u << 26) | (4u << 21) | (1u << 16) | (1u << 11), // MTC1 r1,f1
+        (0x11u << 26) | (4u << 21) | (2u << 16) | (2u << 11), // MTC1 r2,f2
+        (0x11u << 26) | (16u << 21) | (2u << 16) | (1u << 11) | (3u << 6), // ADD.S f3,f1,f2
+        (0x11u << 26) | (3u << 16) | (3u << 11) // MFC1 r3,f3
+    };
+    for (std::size_t i = 0; i < std::size(cpu_cop1_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), cpu_cop1_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (std::size_t i = 0; i < std::size(cpu_cop1_program); ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(3) == std::bit_cast<std::uint32_t>(3.75f));
+
     // A floating-point exception in a branch delay slot records the branch PC and BD bit.
     cpu.reset();
     cpu.cp0().write(12, (1ull << 29) | (1ull << 22)); // CU1 + BEV.
