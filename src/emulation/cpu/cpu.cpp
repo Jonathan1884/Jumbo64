@@ -170,12 +170,17 @@ bool Cpu::step() {
     current_instruction_pc_ = instruction_pc;
     current_delay_slot_ = next_is_delay_slot_;
     next_is_delay_slot_ = false;
+    if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
+        raise(Exception::Interrupt);
+        return false;
+    }
     std::uint32_t physical{};
     if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical)) return false;
     const auto instruction = cache_.fetch32(physical);
     pc_ = next_pc_;
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
+    cp0_.tick();
     gpr_[0] = 0;
     return !halted_;
 }
