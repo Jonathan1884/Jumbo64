@@ -488,6 +488,34 @@ int main() {
     cpu.caches().operate(0x14u, 0x0000B000u);
     CHECK(cpu.caches().fetch32(0x0000B000u) == 0xAABBCCDDu);
 
+    // A floating-point exception in a branch delay slot records the branch PC and BD bit.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22)); // CU1 + BEV.
+    cpu.fpu().write_control(31, 1u << 11); // Enable Invalid Operation.
+    cpu.fpu().write_single(1, false, 0u);
+    cpu.fpu().write_single(2, false, 0u);
+    const auto cpu_div_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                           (1u << 11) | (3u << 6) | 0x03u;
+    bus.write32(code_base, 0x10000001u); // BEQ r0,r0,+1
+    bus.write32(code_base + 4u, cpu_div_s);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step());
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
+    CHECK(cpu.cp0().epc() == virtual_code_base);
+    CHECK((cpu.cp0().cause() & (1ull << 31)) != 0); // BD
+    CHECK((cpu.cp0().cause() & (31ull << 2)) == (15ull << 2)); // ExcCode FPE
+    CHECK(cpu.fpu().exception_enabled());
+
+    // COP1 is unusable when Status.CU1 is clear.
+    cpu.reset();
+    cpu.cp0().write(12, 1ull << 22); // BEV, CU1 disabled.
+    bus.write32(code_base, cpu_div_s);
+    cpu.set_pc(virtual_code_base);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 2) & 31u) == 11u);
+
     emulator.shutdown();
     CHECK(!emulator.is_initialized());
 
