@@ -17,12 +17,16 @@ N64::N64(bool attach_64dd)
     sp_ = std::make_shared<SignalProcessor>(bus_, [this](bool asserted) {
         mi_->set_interrupt(MipsInterface::Interrupt::SignalProcessor, asserted);
     });
+    dp_ = std::make_shared<DisplayProcessor>(bus_,
+        [this](std::uint16_t address) { return sp_->rsp().read_dmem(address); },
+        [this] { mi_->set_interrupt(MipsInterface::Interrupt::DisplayProcessor, true); });
     configure_memory_map();
 }
 
 void N64::configure_memory_map() {
     memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
+    memory_map_.map_device(0x04100000u, DisplayProcessor::RegisterSize, dp_);
     memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
     memory_map_.map_device(0x04040000u, SignalProcessor::RegisterSize, sp_, SignalProcessor::RegisterOffset);
     memory_map_.map_device(0x04080000u, SignalProcessor::PcRegisterSize, sp_, SignalProcessor::PcRegisterOffset);
@@ -42,6 +46,7 @@ void N64::reset() {
     if (disk_drive_)
         disk_drive_->reset();
     sp_->reset();
+    dp_->reset();
     mi_->reset();
     scheduler_.reset();
     cpu_.reset();
