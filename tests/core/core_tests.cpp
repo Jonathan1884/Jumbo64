@@ -1,6 +1,5 @@
 #include "emulator.hpp"
 
-#include <cassert>
 #include <cstdint>
 #include <iterator>
 #include <iostream>
@@ -19,7 +18,7 @@ int main() {
     ++checks; \
 } while (false)
 
-    std::cout << "Jumbo64 core test suite\n";
+    std::cout << std::unitbuf << "Jumbo64 core test suite\n";
     Emulator emulator({Region::NTSC, 4 * 1024 * 1024});
     CHECK(!emulator.is_initialized());
     emulator.initialize();
