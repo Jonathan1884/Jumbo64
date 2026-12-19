@@ -30,6 +30,7 @@ add_library(jumbo64_core
     src/emulation/emulator.cpp
     src/emulation/n64.cpp
     src/emulation/reality/mi.cpp
+    src/emulation/reality/display/display_processor.cpp
     src/emulation/reality/signal/rsp.cpp
     src/emulation/reality/signal/signal_processor.cpp
     src/emulation/memory/memory_map.cpp
