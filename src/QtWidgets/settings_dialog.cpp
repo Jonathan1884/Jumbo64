@@ -20,6 +20,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -283,7 +284,14 @@ QWidget* stepped_slider(const QString& key, int minimum, int maximum, int step, 
     label->setMinimumWidth(76);
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto update = [control, label, suffix] { label->setText(QString::number(control->value()) + suffix); };
-    QObject::connect(control, &QSlider::valueChanged, holder, [update](int) { update(); });
+    QObject::connect(control, &QSlider::valueChanged, holder, [=](int current) {
+        const int snapped = minimum + ((current - minimum + step / 2) / step) * step;
+        if (snapped != current) {
+            const QSignalBlocker blocker(control);
+            control->setValue(std::clamp(snapped, minimum, maximum));
+        }
+        update();
+    });
     update();
     row->addWidget(control, 1);
     row->addWidget(label);
