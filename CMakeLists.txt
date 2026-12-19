@@ -40,6 +40,7 @@ if(JUMBO64_BUILD_APP)
         src/QtWidgets/about_dialog.hpp
         src/QtWidgets/about_dialog.cpp
     )
+    target_include_directories(Jumbo64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/QtWidgets")
     target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
     target_compile_definitions(Jumbo64 PRIVATE
         JUMBO64_VERSION="0.1.00"
