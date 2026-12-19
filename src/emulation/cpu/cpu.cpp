@@ -86,10 +86,10 @@ void Cpu::clear_exception() noexcept {
     halted_ = false;
 }
 
-bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical) {
+bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical, bool* cacheable) {
     const auto result = cp0_.translate(address, access);
     switch (result.status) {
-    case CpuRegisters::Translation::Success: physical = result.physical_address; return true;
+    case CpuRegisters::Translation::Success: physical = result.physical_address; if (cacheable) *cacheable = result.cacheable; return true;
     case CpuRegisters::Translation::Miss:
     case CpuRegisters::Translation::Invalid:
         raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address);
@@ -108,12 +108,13 @@ bool Cpu::load(std::uint64_t address, unsigned width, std::uint64_t& value, bool
         raise(Exception::AddressErrorLoad, address); return false;
     }
     std::uint32_t p{};
-    if (!translate(address, CpuRegisters::Access::Read, p)) return false;
+    bool cached = true;
+    if (!translate(address, CpuRegisters::Access::Read, p, &cached)) return false;
     switch (width) {
-    case 1: value = cache_.read8(p); break;
-    case 2: { auto v=cache_.read16(p); value=sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int16_t>(v))) : v; break; }
-    case 4: { auto v=cache_.read32(p); value=sign_extend ? sign_extend32(v) : v; break; }
-    case 8: value=cache_.read64(p); break;
+    case 1: value = cached ? cache_.read8(p) : bus_.read8(p); break;
+    case 2: { auto v=cached ? cache_.read16(p) : bus_.read16(p); value=sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int16_t>(v))) : v; break; }
+    case 4: { auto v=cached ? cache_.read32(p) : bus_.read32(p); value=sign_extend ? sign_extend32(v) : v; break; }
+    case 8: value=cached ? cache_.read64(p) : bus_.read64(p); break;
     default: return false;
     }
     if (width == 1 && sign_extend)
@@ -126,12 +127,13 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
         raise(Exception::AddressErrorStore, address); return false;
     }
     std::uint32_t p{};
-    if (!translate(address, CpuRegisters::Access::Write, p)) return false;
+    bool cached = true;
+    if (!translate(address, CpuRegisters::Access::Write, p, &cached)) return false;
     switch (width) {
-    case 1: cache_.write8(p, static_cast<std::uint8_t>(value)); break;
-    case 2: cache_.write16(p, static_cast<std::uint16_t>(value)); break;
-    case 4: cache_.write32(p, static_cast<std::uint32_t>(value)); break;
-    case 8: cache_.write64(p, value); break;
+    case 1: if (cached) cache_.write8(p, static_cast<std::uint8_t>(value)); else bus_.write8(p, static_cast<std::uint8_t>(value)); break;
+    case 2: if (cached) cache_.write16(p, static_cast<std::uint16_t>(value)); else bus_.write16(p, static_cast<std::uint16_t>(value)); break;
+    case 4: if (cached) cache_.write32(p, static_cast<std::uint32_t>(value)); else bus_.write32(p, static_cast<std::uint32_t>(value)); break;
+    case 8: if (cached) cache_.write64(p, value); else bus_.write64(p, value); break;
     default: return false;
     }
     return true;
@@ -178,8 +180,9 @@ bool Cpu::step() {
         return false;
     }
     std::uint32_t physical{};
-    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical)) return false;
-    const auto instruction = cache_.fetch32(physical);
+    bool cached = true;
+    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) return false;
+    const auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
     pc_ = next_pc_;
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
