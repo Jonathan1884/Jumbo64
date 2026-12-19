@@ -8,9 +8,9 @@ The N64's NEC VR4300 is a MIPS III-compatible 64-bit processor. Jumbo64 uses a p
 - CP0 register access through MFC0/MTC0 and DMFC0/DMTC0.
 - CP0 Index, Random, EntryLo0/1, Context, PageMask, Wired, BadVAddr, Count, EntryHi, Compare, Status, Cause, EPC, PRId and ErrorEPC state.
 - 32-entry TLB with 4 KiB paired pages, ASID/global matching, valid/dirty checks, TLBP/TLBR/TLBWI/TLBWR and TLB refill/fault classification.
-- 32-bit compatibility virtual segments, including direct-mapped KSEG0/KSEG1 and TLB-translated kuseg/ksseg/kseg3 regions. Virtual addresses are held in 64-bit registers; physical bus addresses are 32-bit.
+- 32-bit compatibility virtual segments, including cached direct-mapped KSEG0, uncached KSEG1, and TLB-translated kuseg/ksseg/kseg3 regions. Virtual addresses are held in 64-bit registers; physical bus addresses are 32-bit.
 - Basic exception state capture (Cause, EPC, BadVAddr, Context, EntryHi), BEV-dependent exception vectors, ERET, delay-slot indication, and CP0 Count/Compare timer interrupt pending.
-- Separate cache implementation in `cpu_cache.hpp/.cpp`: 16 KiB instruction cache and 8 KiB data cache, 16-byte direct-mapped lines, instruction fetch caching, data caching, write-through stores and cache-line invalidation.
+- Separate cache implementation in `cpu_cache.hpp/.cpp`: 16 KiB instruction cache and 8 KiB data cache, 16-byte direct-mapped lines, instruction fetch caching, data caching, write-through stores, cache-line invalidation, and basic uncached-region handling.
 - 64-bit DMULT/DMULTU and DDIV/DDIVU with 128-bit HI:LO products and signed/unsigned quotient/remainder behavior.
 - Existing 32-bit MULT/MULTU/DIV/DIVU and 64-bit DADD/DSUB/DADDI families.
 
