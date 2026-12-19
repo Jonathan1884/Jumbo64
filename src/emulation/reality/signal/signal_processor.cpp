@@ -97,8 +97,8 @@ void SignalProcessor::write8(std::uint32_t offset, std::uint8_t value) {
     auto current = read_register(index);
     current = (current & ~mask) | (static_cast<std::uint32_t>(value) << shift);
     switch (index) {
-    case 0: sp_mem_addr_ = current & 0x1FFFu; break;
-    case 1: dram_addr_ = current & 0x00FFFFFFu; break;
+    case 0: sp_mem_addr_ = current & 0x1FF8u; break;
+    case 1: dram_addr_ = current & 0x00FFFFF8u; break;
     case 2: read_length_ = current; break;
     case 3: write_length_ = current; break;
     default: break;
@@ -123,8 +123,8 @@ std::uint32_t SignalProcessor::read_register(std::uint8_t index) {
 
 void SignalProcessor::write_register(std::uint8_t index, std::uint32_t value) {
     switch (index) {
-    case 0: sp_mem_addr_ = value & 0x1FFFu; break;
-    case 1: dram_addr_ = value & 0x00FFFFFFu; break;
+    case 0: sp_mem_addr_ = value & 0x1FF8u; break;
+    case 1: dram_addr_ = value & 0x00FFFFF8u; break;
     case 2: read_length_ = value; transfer_dma(true, value); break;
     case 3: write_length_ = value; transfer_dma(false, value); break;
     case 4: write_status_commands(value); break;
@@ -150,7 +150,7 @@ void SignalProcessor::write_status_commands(std::uint32_t commands) {
 }
 
 void SignalProcessor::transfer_dma(bool dram_to_sp, std::uint32_t length_register) {
-    const std::uint32_t length = (length_register & 0x0FFFu) + 1u;
+    const std::uint32_t length = (length_register & 0x0FF8u) + 8u;
     const std::uint32_t count = ((length_register >> 12) & 0xFFu) + 1u;
     const std::uint32_t skip = (length_register >> 20) & 0x0FFFu;
     auto sp_address = sp_mem_addr_;
