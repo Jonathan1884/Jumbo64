@@ -160,9 +160,6 @@ void SignalProcessor::on_rsp_break() {
     rsp_.set_halted(true);
     if (status_ & StatusInterruptOnBreak) update_interrupt(true);
 }
-void SignalProcessor::update_interrupt() {
-    if (interrupt_callback_) interrupt_callback_(false);
-}
 void SignalProcessor::update_interrupt(bool asserted) {
     if (interrupt_callback_) interrupt_callback_(asserted);
 }
