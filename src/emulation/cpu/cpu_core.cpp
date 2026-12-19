@@ -443,7 +443,10 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         case 0x02: set_reg(rt, sign_extend32(fpu_.read_control(rd))); break; // CFC1
         case 0x04: fpu_.write_single(rd, fr, static_cast<std::uint32_t>(rhs)); break; // MTC1
         case 0x05: fpu_.write_double(rd, fr, rhs); break; // DMTC1
-        case 0x06: fpu_.write_control(rd, static_cast<std::uint32_t>(rhs)); break; // CTC1
+        case 0x06: // CTC1
+            fpu_.write_control(rd, static_cast<std::uint32_t>(rhs));
+            if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
+            break;
         case 0x08: { // BC1F/T and likely variants
             const bool likely = (rt & 2u) != 0;
             const bool branch_true = (rt & 1u) != 0;
@@ -452,7 +455,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
             else if (likely) { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
             break;
         }
-        case 0x10: case 0x11: {
+        case 0x10: case 0x11: case 0x14: case 0x15: {
             if (!fpu_.execute(instruction, fr)) raise(Exception::ReservedInstruction);
             else if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
             break;
@@ -530,6 +533,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x35: { // LDC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
         std::uint64_t v{}; if (load(effective, 8, v, false)) fpu_.write_double(rt, (cp0_.status() & (1ull << 26)) != 0, v);
         break;
     }
@@ -539,6 +543,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x3D: { // SDC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
         store(effective, 8, fpu_.read_double(rt, (cp0_.status() & (1ull << 26)) != 0)); break;
     }
     case 0x30: // LL
