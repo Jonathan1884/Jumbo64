@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPixmap>
+#include <QIcon>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QApplication>
