@@ -103,7 +103,7 @@ void CpuCache::invalidate(std::array<Line, N>& cache, std::uint32_t address, boo
     auto& item = cache[index];
     if (item.valid && item.tag == base) {
         if (writeback_first) {
-            if constexpr (N == DataLines) writeback<DataLines>(item);
+            if constexpr (N == DataLines) writeback(item);
         }
         item.valid = false;
         item.dirty = false;
