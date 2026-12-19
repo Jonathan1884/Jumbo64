@@ -2,6 +2,9 @@
   <qresource prefix="/images">
     <file alias="64.png">../src/data/image/64.png</file>
     <file alias="dd.png">../src/data/image/dd.png</file>
+    <file alias="gbb.png">../src/data/image/gbb.png</file>
+    <file alias="gbc.png">../src/data/image/gbc.png</file>
+    <file alias="gba.png">../src/data/image/gba.png</file>
     <file alias="j64.png">../src/data/image/j64.png</file>
   </qresource>
 </RCC>
