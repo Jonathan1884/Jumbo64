@@ -1,5 +1,8 @@
 #include "n64.hpp"
 
+#include <stdexcept>
+#include <utility>
+
 namespace jumbo64::emulation {
 namespace {
 constexpr std::uint32_t NativeRdramBase = 0x00000000u;
@@ -25,6 +28,7 @@ N64::N64(bool attach_64dd)
 
 void N64::configure_memory_map() {
     memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
+    memory_map_.map_device(Cartridge::BaseAddress, Cartridge::WindowSize, cartridge_);
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
     memory_map_.map_device(0x04100000u, DisplayProcessor::RegisterSize, dp_);
     memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
@@ -39,6 +43,29 @@ void N64::configure_memory_map() {
 
 void N64::power_on() {
     reset();
+}
+
+void N64::load_cartridge(std::vector<std::uint8_t> image) {
+    cartridge_->load(std::move(image));
+}
+
+void N64::eject_cartridge() noexcept {
+    cartridge_->unload();
+    cpu_.reset();
+}
+
+void N64::boot_cartridge_hle() {
+    if (!cartridge_->loaded())
+        throw std::logic_error("Cannot boot: no cartridge is loaded.");
+    const auto& image = cartridge_->bytes();
+    constexpr std::size_t BootCodeOffset = 0x1000u;
+    constexpr std::size_t BootCodeSize = 0x0FC0u;
+    if (image.size() < BootCodeOffset + BootCodeSize)
+        throw std::runtime_error("Cartridge does not contain a complete second-stage boot image.");
+    reset();
+    for (std::size_t i = 0; i < BootCodeSize; ++i)
+        bus_.write8(0x00000400u + static_cast<std::uint32_t>(i), image[BootCodeOffset + i]);
+    cpu_.set_pc(0xFFFFFFFF80000400ull);
 }
 
 void N64::reset() {
