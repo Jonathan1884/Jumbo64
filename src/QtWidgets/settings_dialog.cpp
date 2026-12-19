@@ -83,6 +83,19 @@ QStringList graphics_adapter_names() {
     return names;
 }
 
+QString joystick_direction(double x, double y) {
+    const double magnitude = std::sqrt(x * x + y * y);
+    if (magnitude <= 0.85) return {};
+    double degrees = std::atan2(-y, x) * 180.0 / 3.14159265358979323846;
+    if (degrees < 0.0) degrees += 360.0;
+    const int sector = static_cast<int>(std::floor((degrees + 22.5) / 45.0)) % 8;
+    static const char* directions[] = {
+        "Right", "Up-Right", "Up", "Up-Left",
+        "Left", "Down-Left", "Down", "Down-Right"
+    };
+    return QString::fromLatin1(directions[sector]);
+}
+
 QStringList xinput_devices() {
     QStringList names;
 #ifdef Q_OS_WIN
@@ -116,10 +129,8 @@ public:
                 if (state.rgbButtons[button] & 0x80)
                     return QStringLiteral("DirectInput: %1 Button %2").arg(entry.name).arg(button + 1);
             }
-            if (state.lX > 27852) return QStringLiteral("DirectInput: %1 X+").arg(entry.name);
-            if (state.lX < -27852) return QStringLiteral("DirectInput: %1 X-").arg(entry.name);
-            if (state.lY > 27852) return QStringLiteral("DirectInput: %1 Y+").arg(entry.name);
-            if (state.lY < -27852) return QStringLiteral("DirectInput: %1 Y-").arg(entry.name);
+            const QString direction = joystick_direction(state.lX / 32767.0, -state.lY / 32767.0);
+            if (!direction.isEmpty()) return QStringLiteral("DirectInput: %1 %2").arg(entry.name, direction);
             if (state.rglSlider[0] > 27852) return QStringLiteral("DirectInput: %1 Trigger").arg(entry.name);
         }
         return {};
@@ -241,7 +252,7 @@ QWidget* percent_slider(const QString& key, int minimum, int maximum, int fallba
     value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto update = [control, value, description] {
         const double factor = control->value() / 100.0;
-        value->setText(QString::number(factor, 'f', 2) + QStringLiteral("×"));
+        value->setText(QStringLiteral("%1% (%2×)").arg(control->value()).arg(factor, 0, 'f', 2));
         control->setToolTip(QStringLiteral("%1: %2% (%3×)").arg(description)
             .arg(control->value()).arg(factor, 0, 'f', 2));
     };
@@ -358,13 +369,15 @@ private:
             button(XINPUT_GAMEPAD_DPAD_UP, "D-pad Up"); button(XINPUT_GAMEPAD_DPAD_DOWN, "D-pad Down");
             button(XINPUT_GAMEPAD_DPAD_LEFT, "D-pad Left"); button(XINPUT_GAMEPAD_DPAD_RIGHT, "D-pad Right");
             const double lx = g.sThumbLX / 32767.0;
-            const double ly = g.sThumbLY / 32767.0;
+            const double ly = -g.sThumbLY / 32767.0;
             const double rx = g.sThumbRX / 32767.0;
-            const double ry = g.sThumbRY / 32767.0;
-            if (value.isEmpty() && std::abs(lx) > 0.85) value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1).arg(lx > 0 ? "X+" : "X-");
-            if (value.isEmpty() && std::abs(ly) > 0.85) value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1).arg(ly > 0 ? "Y+" : "Y-");
-            if (value.isEmpty() && std::abs(rx) > 0.85) value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1).arg(rx > 0 ? "X+" : "X-");
-            if (value.isEmpty() && std::abs(ry) > 0.85) value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1).arg(ry > 0 ? "Y+" : "Y-");
+            const double ry = -g.sThumbRY / 32767.0;
+            const QString leftDirection = joystick_direction(lx, ly);
+            const QString rightDirection = joystick_direction(rx, ry);
+            if (value.isEmpty() && !leftDirection.isEmpty())
+                value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1, leftDirection);
+            if (value.isEmpty() && !rightDirection.isEmpty())
+                value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1, rightDirection);
             if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Left Trigger").arg(i + 1);
             if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Right Trigger").arg(i + 1);
             if (!value.isEmpty()) { accept_capture(value); return; }
@@ -375,6 +388,7 @@ private:
 #ifdef JUMBO64_HAS_SDL3
         if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
             int count = 0;
+            SDL_PumpEvents();
             SDL_JoystickID* ids = SDL_GetGamepads(&count);
             for (int i = 0; ids && i < count; ++i) {
                 SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
@@ -402,10 +416,12 @@ private:
                 const double ly = axis(SDL_GAMEPAD_AXIS_LEFTY);
                 const double rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
                 const double ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
-                if (value.isEmpty() && std::abs(lx) > 0.85) value = QStringLiteral("SDL: Left Stick %1").arg(lx > 0 ? "X+" : "X-");
-                if (value.isEmpty() && std::abs(ly) > 0.85) value = QStringLiteral("SDL: Left Stick %1").arg(ly > 0 ? "Y+" : "Y-");
-                if (value.isEmpty() && std::abs(rx) > 0.85) value = QStringLiteral("SDL: Right Stick %1").arg(rx > 0 ? "X+" : "X-");
-                if (value.isEmpty() && std::abs(ry) > 0.85) value = QStringLiteral("SDL: Right Stick %1").arg(ry > 0 ? "Y+" : "Y-");
+                const QString leftDirection = joystick_direction(lx, ly);
+                const QString rightDirection = joystick_direction(rx, ry);
+                if (value.isEmpty() && !leftDirection.isEmpty())
+                    value = QStringLiteral("SDL: Left Stick %1").arg(leftDirection);
+                if (value.isEmpty() && !rightDirection.isEmpty())
+                    value = QStringLiteral("SDL: Right Stick %1").arg(rightDirection);
                 if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Left Trigger");
                 if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Right Trigger");
                 SDL_CloseGamepad(pad);
