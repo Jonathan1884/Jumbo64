@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 #include "about_dialog.hpp"
+#include "settings_dialog.hpp"
 #include "emulator.hpp"
 
 #include <QAction>
@@ -400,7 +401,17 @@ void MainWindow::build_menu_bar() {
     });
     fullscreen_action_ = emulation_menu->addAction(tr("&Fullscreen"));
     fullscreen_action_->setShortcut(Qt::Key_Alt | Qt::Key_Return);
-    fullscreen_action_->setEnabled(false);
+    fullscreen_action_->setEnabled(true);
+    fullscreen_action_->setShortcut(Qt::Key_Alt | Qt::Key_Return);
+    connect(fullscreen_action_, &QAction::triggered, this, [this] {
+        isFullScreen() ? showNormal() : showFullScreen();
+    });
+    auto* fullscreen_f11 = new QAction(this);
+    fullscreen_f11->setShortcut(Qt::Key_F11);
+    addAction(fullscreen_f11);
+    connect(fullscreen_f11, &QAction::triggered, this, [this] {
+        isFullScreen() ? showNormal() : showFullScreen();
+    });
     screenshot_action_ = emulation_menu->addAction(tr("Take &Screenshot"));
     screenshot_action_->setShortcut(Qt::Key_F9);
     screenshot_action_->setEnabled(false);
@@ -556,9 +567,17 @@ void MainWindow::play_selected_game() {
 }
 
 void MainWindow::show_settings_dialog(const QString& title) {
-    QMessageBox dialog(QMessageBox::Information, title,
-        tr("%1 will be configured here as the corresponding emulator subsystem is implemented.").arg(title),
-        QMessageBox::Ok, this);
+    QString page = QStringLiteral("Main");
+    if (title.contains(QStringLiteral("Video"), Qt::CaseInsensitive) ||
+        title.contains(QStringLiteral("Graphics"), Qt::CaseInsensitive))
+        page = QStringLiteral("Graphics");
+    else if (title.contains(QStringLiteral("Controller"), Qt::CaseInsensitive))
+        page = QStringLiteral("Controllers");
+    else if (title.contains(QStringLiteral("Audio"), Qt::CaseInsensitive))
+        page = QStringLiteral("Audio");
+    else if (title.contains(QStringLiteral("Configuration"), Qt::CaseInsensitive))
+        page = QStringLiteral("Main");
+    SettingsDialog dialog(page, this);
     dialog.exec();
 }
 
