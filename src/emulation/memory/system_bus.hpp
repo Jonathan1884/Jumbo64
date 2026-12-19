@@ -9,7 +9,8 @@ namespace jumbo64::emulation {
 class MemoryMap;
 
 // Big-endian, byte-addressed physical bus. Device accesses are resolved by
-// MemoryMap; unmapped reads return the current open-bus value.
+// MemoryMap. Unmapped reads currently return 0xFF; hardware-specific open-bus
+// behavior will be added with the individual register/device implementations.
 class SystemBus {
 public:
     explicit SystemBus(MemoryMap& map) noexcept;
