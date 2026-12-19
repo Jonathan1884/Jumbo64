@@ -61,6 +61,28 @@ if(JUMBO64_BUILD_APP)
     endif()
 
     install(TARGETS Jumbo64 RUNTIME DESTINATION .)
+
+    # Deploy the Qt runtime beside the Windows executable. This includes
+    # Qt6Core/Gui/Widgets, platform plugins (notably qwindows.dll), and any
+    # additional Qt runtime dependencies detected by windeployqt.
+    if(WIN32)
+        get_filename_component(JUMBO64_QT_PREFIX "${Qt6_DIR}/../../.." ABSOLUTE)
+        find_program(JUMBO64_WINDEPLOYQT_EXECUTABLE
+            NAMES windeployqt
+            HINTS "${JUMBO64_QT_PREFIX}/bin"
+            REQUIRED
+        )
+
+        add_custom_command(TARGET Jumbo64 POST_BUILD
+            COMMAND "${JUMBO64_WINDEPLOYQT_EXECUTABLE}"
+                --release
+                --no-translations
+                "$<TARGET_FILE:Jumbo64>"
+            WORKING_DIRECTORY "$<TARGET_FILE_DIR:Jumbo64>"
+            COMMENT "Deploying Qt runtime libraries and plugins for Jumbo64"
+            VERBATIM
+        )
+    endif()
 endif()
 
 if(JUMBO64_BUILD_TESTS)
