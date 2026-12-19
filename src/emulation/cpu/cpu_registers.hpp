@@ -30,7 +30,7 @@ public:
     [[nodiscard]] std::uint64_t epc() const noexcept { return cp0_[14]; }
     [[nodiscard]] std::uint8_t asid() const noexcept { return static_cast<std::uint8_t>(cp0_[10]); }
 
-    void set_bad_vaddr(std::uint64_t value) noexcept;
+    void set_bad_vaddr(std::uint64_t value) noexcept;\n    void set_mi_interrupt_pending(bool pending) noexcept;
     void set_lladdr(std::uint32_t physical_address) noexcept;
     void enter_exception(std::uint8_t exception_code, std::uint64_t fault_pc,
                          bool in_delay_slot, std::uint64_t bad_vaddr = 0) noexcept;
