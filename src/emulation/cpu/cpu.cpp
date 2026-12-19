@@ -91,6 +91,8 @@ bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uin
     switch (result.status) {
     case CpuRegisters::Translation::Success: physical = result.physical_address; if (cacheable) *cacheable = result.cacheable; return true;
     case CpuRegisters::Translation::Miss:
+        raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address, true);
+        return false;
     case CpuRegisters::Translation::Invalid:
         raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address);
         return false;
@@ -139,7 +141,7 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     return true;
 }
 
-void Cpu::raise(Exception exception, std::uint64_t bad_address) noexcept {
+void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill) noexcept {
     exception_ = exception;
     fault_pc_ = current_instruction_pc_;
     bad_vaddr_ = bad_address;
@@ -160,7 +162,7 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address) noexcept {
     }
     const bool was_exl = cp0_.exception_level();
     cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address);
-    const bool refill = (exception == Exception::TlbLoad || exception == Exception::TlbStore) && !was_exl;
+    const bool refill = tlb_refill && !was_exl;
     const auto base = (cp0_.status() & (1ull << 22)) ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
     pc_ = base + (refill ? 0x200ull : 0x180ull);
     next_pc_ = pc_ + 4u;
