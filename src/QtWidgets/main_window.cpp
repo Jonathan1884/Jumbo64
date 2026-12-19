@@ -185,8 +185,7 @@ private:
         const QString selected = QFileInfo(selected_file_->text().trimmed()).absoluteFilePath();
         const QString suffix = QFileInfo(selected).suffix().toLower();
         const bool is_rom = suffix == QStringLiteral("z64") || suffix == QStringLiteral("v64") ||
-                            suffix == QStringLiteral("n64") || suffix == QStringLiteral("ndd") ||
-                            suffix == QStringLiteral("d64");
+                            suffix == QStringLiteral("n64");
         const bool is_executable = suffix == QStringLiteral("exe") ||
                                    (QFileInfo(selected).isExecutable() && QFileInfo(selected).isFile());
 
@@ -259,8 +258,8 @@ private:
         }
 
         if (!is_executable) {
-            report += QStringLiteral("NOT RUN: Choose an N64 cartridge image or a test executable.\n");
-            output_->appendPlainText(tr("Unsupported file type. Choose an N64 cartridge image or a test executable."));
+            report += QStringLiteral("NOT RUN: Choose a .z64, .v64 or .n64 cartridge image, or a test executable. 64DD disk boot is not implemented.\n");
+            output_->appendPlainText(tr("Unsupported file type. Choose a .z64, .v64 or .n64 cartridge image, or a test executable. 64DD disk boot is not implemented."));
             save_log(report);
             return;
         }
