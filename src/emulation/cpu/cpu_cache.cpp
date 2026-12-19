@@ -16,7 +16,6 @@ void CpuCache::set_isolation(bool enabled, bool instruction_cache) noexcept {
     isolate_instruction_ = instruction_cache;
 }
 
-template<std::size_t N>
 void CpuCache::writeback(Line& item) noexcept {
     if (!item.valid || !item.dirty) return;
     for (std::size_t i = 0; i < LineSize; ++i)
@@ -29,8 +28,7 @@ CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address
     const auto base = address & ~static_cast<std::uint32_t>(LineSize - 1);
     const auto index = (base / LineSize) % cache.size();
     auto& item = cache[index];
-    if (isolated_ && ((!std::is_same_v<std::remove_reference_t<decltype(cache)>, std::array<Line, InstructionLines>> && !isolate_instruction_) ||
-                      (std::is_same_v<std::remove_reference_t<decltype(cache)>, std::array<Line, InstructionLines>> && isolate_instruction_))) {
+    if (isolated_ && ((N == InstructionLines) == isolate_instruction_)) {
         if (!item.valid) {
             item.bytes.fill(0);
             item.tag = base;
@@ -40,7 +38,7 @@ CpuCache::Line& CpuCache::line(std::array<Line, N>& cache, std::uint32_t address
         return item;
     }
     if (!item.valid || item.tag != base) {
-        if constexpr (N == DataLines) writeback<DataLines>(item);
+        if constexpr (N == DataLines) writeback(item);
         if (fill) {
             for (std::size_t i = 0; i < LineSize; ++i)
                 item.bytes[i] = bus_.read8(base + static_cast<std::uint32_t>(i));
