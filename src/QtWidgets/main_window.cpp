@@ -24,6 +24,19 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QByteArray>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QProcess>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QDateTime>
+#include <QHBoxLayout>
 
 namespace jumbo64::ui {
 namespace {
@@ -72,6 +85,171 @@ QString size_string(qint64 bytes) {
 QIcon system_icon(QStyle::StandardPixmap icon) {
     return QApplication::style()->standardIcon(icon);
 }
+
+
+class TestRomsDialog final : public QDialog {
+public:
+    explicit TestRomsDialog(QWidget* parent = nullptr) : QDialog(parent) {
+        setWindowTitle(tr("Test ROMs"));
+        resize(720, 480);
+
+        auto* root = new QVBoxLayout(this);
+        auto* form = new QFormLayout;
+        executable_ = new QLineEdit(default_test_executable());
+        rom_ = new QLineEdit;
+        auto* executable_row = new QWidget(this);
+        auto* executable_layout = new QHBoxLayout(executable_row);
+        executable_layout->setContentsMargins(0, 0, 0, 0);
+        auto* executable_browse = new QPushButton(tr("Browse..."), executable_row);
+        executable_layout->addWidget(executable_);
+        executable_layout->addWidget(executable_browse);
+        auto* rom_row = new QWidget(this);
+        auto* rom_layout = new QHBoxLayout(rom_row);
+        rom_layout->setContentsMargins(0, 0, 0, 0);
+        auto* rom_browse = new QPushButton(tr("Browse..."), rom_row);
+        rom_layout->addWidget(rom_);
+        rom_layout->addWidget(rom_browse);
+        form->addRow(tr("Test executable:"), executable_row);
+        form->addRow(tr("Cartridge / test ROM:"), rom_row);
+        root->addLayout(form);
+
+        output_ = new QPlainTextEdit(this);
+        output_->setReadOnly(true);
+        output_->setPlaceholderText(tr("Test output will appear here."));
+        root->addWidget(output_, 1);
+
+        auto* buttons = new QHBoxLayout;
+        auto* close = new QPushButton(tr("Close"), this);
+        open_log_ = new QPushButton(tr("Open Last Test Log"), this);
+        auto* test = new QPushButton(tr("Test"), this);
+        buttons->addWidget(close);
+        buttons->addWidget(open_log_);
+        buttons->addStretch();
+        buttons->addWidget(test);
+        root->addLayout(buttons);
+
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(open_log_, &QPushButton::clicked, this, [this] {
+            if (QFileInfo::exists(log_path()))
+                QDesktopServices::openUrl(QUrl::fromLocalFile(log_path()));
+        });
+        connect(executable_browse, &QPushButton::clicked, this, [this] {
+            const auto path = QFileDialog::getOpenFileName(this, tr("Choose Test Executable"), executable_->text());
+            if (!path.isEmpty()) executable_->setText(path);
+        });
+        connect(rom_browse, &QPushButton::clicked, this, [this] {
+            const auto path = QFileDialog::getOpenFileName(
+                this, tr("Choose Cartridge / Test ROM"), rom_->text(),
+                tr("Nintendo 64 images (*.z64 *.v64 *.n64 *.ndd *.d64);;All files (*)"));
+            if (!path.isEmpty()) rom_->setText(path);
+        });
+        connect(test, &QPushButton::clicked, this, [this] { run_test(); });
+        open_log_->setEnabled(QFileInfo::exists(log_path()));
+    }
+
+private:
+    QLineEdit* executable_{};
+    QLineEdit* rom_{};
+    QPlainTextEdit* output_{};
+    QPushButton* open_log_{};
+
+    static QString log_path() {
+        return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+               QStringLiteral("/logs/last-test.log");
+    }
+
+    static QString default_test_executable() {
+#ifdef Q_OS_WIN
+        const QString name = QStringLiteral("jumbo64_core_tests.exe");
+#else
+        const QString name = QStringLiteral("jumbo64_core_tests");
+#endif
+        const QString app = QCoreApplication::applicationDirPath();
+        const QStringList candidates{
+            app + QLatin1Char('/') + name,
+            app + QStringLiteral("/../build/Release/") + name,
+            app + QStringLiteral("/../build/Debug/") + name,
+            app + QStringLiteral("/../build/") + name
+        };
+        for (const auto& candidate : candidates)
+            if (QFileInfo::exists(candidate)) return QDir::cleanPath(candidate);
+        return candidates.first();
+    }
+
+    void run_test() {
+        const QString program = QFileInfo(executable_->text().trimmed()).absoluteFilePath();
+        const QString cartridge = rom_->text().trimmed();
+        QStringList arguments;
+        if (!cartridge.isEmpty()) arguments.push_back(QFileInfo(cartridge).absoluteFilePath());
+
+        output_->clear();
+        output_->appendPlainText(tr("Executable: %1").arg(program));
+        if (!cartridge.isEmpty())
+            output_->appendPlainText(tr("Cartridge argument: %1").arg(QFileInfo(cartridge).absoluteFilePath()));
+        output_->appendPlainText(tr("\nRunning test..."));
+
+        QString report;
+        report += QStringLiteral("Jumbo64 test run - %1\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
+        report += QStringLiteral("Executable: %1\n").arg(program);
+        report += QStringLiteral("Arguments: %1\n\n").arg(arguments.join(QLatin1Char(' ')));
+
+        if (!QFileInfo(program).isFile()) {
+            report += QStringLiteral("ERROR: Test executable was not found. Build the test target or select an executable.\n");
+            output_->appendPlainText(tr("ERROR: Test executable was not found."));
+            save_log(report);
+            return;
+        }
+
+        QProcess process;
+        process.setProgram(program);
+        process.setArguments(arguments);
+        process.setWorkingDirectory(QFileInfo(program).absolutePath());
+        process.start();
+        if (!process.waitForStarted(5000)) {
+            report += QStringLiteral("ERROR: %1\n").arg(process.errorString());
+            output_->appendPlainText(tr("Could not start process: %1").arg(process.errorString()));
+            save_log(report);
+            return;
+        }
+        if (!process.waitForFinished(-1)) {
+            process.kill();
+            process.waitForFinished();
+            report += QStringLiteral("ERROR: Test process did not finish: %1\n").arg(process.errorString());
+            output_->appendPlainText(tr("Test process failed: %1").arg(process.errorString()));
+            save_log(report);
+            return;
+        }
+
+        const QString standard_output = QString::fromLocal8Bit(process.readAllStandardOutput());
+        const QString standard_error = QString::fromLocal8Bit(process.readAllStandardError());
+        report += QStringLiteral("--- Standard output ---\n") + standard_output +
+                  QStringLiteral("\n--- Standard error ---\n") + standard_error;
+        const bool passed = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+        report += QStringLiteral("\n\nResult: %1 (exit code %2)\n")
+                      .arg(passed ? QStringLiteral("PASS") : QStringLiteral("FAIL"))
+                      .arg(process.exitCode());
+        output_->appendPlainText(standard_output);
+        if (!standard_error.isEmpty()) output_->appendPlainText(standard_error);
+        output_->appendPlainText(passed ? tr("\nPASS - test executable returned exit code 0.")
+                                        : tr("\nFAIL - test executable returned a non-zero exit code."));
+        save_log(report);
+    }
+
+    void save_log(const QString& report) {
+        const QString path = log_path();
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            file.write(report.toUtf8());
+            file.close();
+            open_log_->setEnabled(true);
+            output_->appendPlainText(tr("\nLog saved to: %1").arg(QDir::toNativeSeparators(path)));
+        } else {
+            output_->appendPlainText(tr("\nCould not save test log: %1").arg(file.errorString()));
+        }
+    }
+};
+
 
 } // namespace
 
@@ -173,6 +351,12 @@ void MainWindow::build_menu_bar() {
     auto* bios_action = tools_menu->addAction(tr("Start 64DD BIOS"));
     connect(bios_action, &QAction::triggered, this, [this] {
         QMessageBox::information(this, tr("64DD BIOS"), tr("64DD BIOS launching is not implemented yet."));
+    });
+    tools_menu->addSeparator();
+    auto* test_roms_action = tools_menu->addAction(tr("Test ROMs..."));
+    connect(test_roms_action, &QAction::triggered, this, [this] {
+        TestRomsDialog dialog(this);
+        dialog.exec();
     });
 
     auto* about_menu = menuBar()->addMenu(tr("&About"));
