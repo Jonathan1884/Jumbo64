@@ -298,73 +298,253 @@ void Rsp::write_vector_bytes(std::uint8_t reg_index, std::uint8_t byte_offset, s
 }
 
 void Rsp::execute_vector(std::uint32_t instruction) {
-    const auto element = static_cast<std::uint8_t>(((instruction >> 21) & 15u));
+    const auto element = static_cast<std::uint8_t>((instruction >> 21) & 15u);
     const auto vt = static_cast<std::uint8_t>((instruction >> 16) & 31u);
     const auto vs = static_cast<std::uint8_t>((instruction >> 11) & 31u);
     const auto vd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
     const auto function = static_cast<std::uint8_t>(instruction & 63u);
-    if (element > 7u) { unsupported(); return; }
 
-    static constexpr std::uint8_t select[8][8] = {
-        {0,1,2,3,4,5,6,7},
-        {1,1,3,3,5,5,7,7},
-        {2,2,2,2,6,6,6,6},
-        {3,3,3,3,7,7,7,7},
-        {4,4,4,4,4,4,4,4},
-        {5,5,5,5,5,5,5,5},
-        {6,6,6,6,6,6,6,6},
-        {7,7,7,7,7,7,7,7}
+    static constexpr std::uint8_t select[16][8] = {
+        {0,1,2,3,4,5,6,7}, {0,1,2,3,4,5,6,7},
+        {0,0,2,2,4,4,6,6}, {1,1,3,3,5,5,7,7},
+        {0,0,0,0,4,4,4,4}, {1,1,1,1,5,5,5,5},
+        {2,2,2,2,6,6,6,6}, {3,3,3,3,7,7,7,7},
+        {0,0,0,0,0,0,0,0}, {1,1,1,1,1,1,1,1},
+        {2,2,2,2,2,2,2,2}, {3,3,3,3,3,3,3,3},
+        {4,4,4,4,4,4,4,4}, {5,5,5,5,5,5,5,5},
+        {6,6,6,6,6,6,6,6}, {7,7,7,7,7,7,7,7}
     };
+    const auto signed_lane = [](std::uint16_t value) {
+        return static_cast<std::int64_t>(std::bit_cast<std::int16_t>(value));
+    };
+    const auto wrap48 = [](std::int64_t value) {
+        constexpr std::uint64_t mask = 0x0000FFFFFFFFFFFFull;
+        const auto bits = static_cast<std::uint64_t>(value) & mask;
+        return (bits & 0x0000800000000000ull) != 0
+            ? static_cast<std::int64_t>(bits | 0xFFFF000000000000ull)
+            : static_cast<std::int64_t>(bits);
+    };
+    const auto clamp_signed = [](std::int64_t value) {
+        return static_cast<std::uint16_t>(value < -32768 ? -32768 : value > 32767 ? 32767 : value);
+    };
+    const auto clamp_unsigned = [](std::int64_t value) {
+        if (value < 0) return static_cast<std::uint16_t>(0);
+        if (value > 32767) return static_cast<std::uint16_t>(0xFFFF);
+        return static_cast<std::uint16_t>(value);
+    };
+    const auto clamp_unsigned_low32 = [](std::int64_t value) {
+        const auto low = static_cast<std::uint32_t>(static_cast<std::uint64_t>(value));
+        const auto high = static_cast<std::uint32_t>(static_cast<std::uint64_t>(value) >> 32);
+        if (high == 0u) return static_cast<std::uint16_t>(std::min(low, 0xFFFFu));
+        return (high == 0xFFFFFFFFu && (low & 0x80000000u) != 0)
+            ? static_cast<std::uint16_t>(low >> 16) : static_cast<std::uint16_t>(high >> 31 ? 0 : 0xFFFF);
+    };
+
+    // Accumulator readback uses e=8 (HI), 9 (MD), and 10 (LO).
+    if (function == 0x1Du) {
+        if (element < 8u || element > 10u) { unsupported(); return; }
+        const unsigned shift = element == 8u ? 32u : element == 9u ? 16u : 0u;
+        for (unsigned lane = 0; lane < 8; ++lane)
+            vr_[vd][lane] = static_cast<std::uint16_t>(static_cast<std::uint64_t>(accumulator_[lane]) >> shift);
+        return;
+    }
+
     std::uint16_t new_vco = 0;
+    std::uint8_t new_vce = 0;
     for (unsigned lane = 0; lane < 8; ++lane) {
         const auto lhs = vr_[vs][lane];
         const auto rhs = vr_[vt][select[element][lane]];
+        const auto sl = signed_lane(lhs);
+        const auto sr = signed_lane(rhs);
         std::uint16_t result = 0;
+
         switch (function) {
-        case 0x10: { // VADD: signed saturating add with VCO carry-in.
-            const auto carry = (vco_ >> lane) & 1u;
-            const auto sum = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(lhs)) +
-                             static_cast<std::int32_t>(std::bit_cast<std::int16_t>(rhs)) +
-                             static_cast<std::int32_t>(carry);
-            result = static_cast<std::uint16_t>(sum < -32768 ? -32768 : sum > 32767 ? 32767 : sum);
-            accumulator_[lane] = sum;
+        // Signed fractional multiply family.
+        case 0x00: { // VMULF
+            accumulator_[lane] = wrap48(sl * sr * 2 + 0x8000);
+            result = clamp_signed(accumulator_[lane] >> 16);
             break;
         }
-        case 0x11: { // VSUB: signed saturating subtract with VCO borrow-in.
-            const auto borrow = (vco_ >> lane) & 1u;
-            const auto difference = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(lhs)) -
-                                    static_cast<std::int32_t>(std::bit_cast<std::int16_t>(rhs)) -
-                                    static_cast<std::int32_t>(borrow);
-            result = static_cast<std::uint16_t>(difference < -32768 ? -32768 : difference > 32767 ? 32767 : difference);
-            accumulator_[lane] = difference;
+        case 0x01: { // VMULU
+            accumulator_[lane] = wrap48(sl * sr * 2 + 0x8000);
+            result = clamp_unsigned(accumulator_[lane] >> 16);
             break;
         }
-        case 0x14: { // VADDC: unsigned add, low sixteen bits plus carry flag.
+        case 0x08: { // VMACF
+            accumulator_[lane] = wrap48(accumulator_[lane] + sl * sr * 2);
+            result = clamp_signed(accumulator_[lane] >> 16);
+            break;
+        }
+        case 0x09: { // VMACU
+            accumulator_[lane] = wrap48(accumulator_[lane] + sl * sr * 2);
+            result = clamp_unsigned(accumulator_[lane] >> 16);
+            break;
+        }
+        // Partial-product operations. Their accumulator formats intentionally
+        // differ: VMUDL accumulates the upper unsigned product half, VMUDM/N
+        // accumulate a signed 32-bit product, and VMUDH stores it in bits 47:16.
+        case 0x04: case 0x0C: { // VMUDL / VMADL
+            const auto product = static_cast<std::int64_t>(lhs) * rhs;
+            accumulator_[lane] = wrap48((function == 0x04u ? 0 : accumulator_[lane]) +
+                                         static_cast<std::uint64_t>(product >> 16));
+            result = clamp_unsigned_low32(accumulator_[lane]);
+            break;
+        }
+        case 0x05: case 0x0D: { // VMUDM / VMADM: unsigned VS * signed VT
+            const auto product = static_cast<std::int64_t>(lhs) * sr;
+            accumulator_[lane] = wrap48((function == 0x05u ? 0 : accumulator_[lane]) + product);
+            result = clamp_signed(accumulator_[lane] >> 16);
+            break;
+        }
+        case 0x06: case 0x0E: { // VMUDN / VMADN: signed VS * unsigned VT
+            const auto product = sl * static_cast<std::int64_t>(rhs);
+            accumulator_[lane] = wrap48((function == 0x06u ? 0 : accumulator_[lane]) + product);
+            result = clamp_unsigned_low32(accumulator_[lane]);
+            break;
+        }
+        case 0x07: case 0x0F: { // VMUDH / VMADH
+            const auto product = sl * sr * 65536;
+            accumulator_[lane] = wrap48((function == 0x07u ? 0 : accumulator_[lane]) + product);
+            result = clamp_signed(accumulator_[lane] >> 16);
+            break;
+        }
+
+        case 0x10: { // VADD
+            const auto sum = sl + sr + static_cast<std::int64_t>((vco_ >> lane) & 1u);
+            accumulator_[lane] = wrap48(sum);
+            result = clamp_signed(sum);
+            break;
+        }
+        case 0x11: { // VSUB
+            const auto difference = sl - sr - static_cast<std::int64_t>((vco_ >> lane) & 1u);
+            accumulator_[lane] = wrap48(difference);
+            result = clamp_signed(difference);
+            break;
+        }
+        case 0x14: { // VADDC
             const auto sum = static_cast<std::uint32_t>(lhs) + rhs;
+            accumulator_[lane] = wrap48(static_cast<std::uint16_t>(sum));
             result = static_cast<std::uint16_t>(sum);
-            if (sum > 0xFFFFu) new_vco |= static_cast<std::uint16_t>(1u << lane);
-            accumulator_[lane] = sum;
             break;
         }
-        case 0x15: { // VSUBC: unsigned subtract, borrow and not-equal flags.
-            result = static_cast<std::uint16_t>(lhs - rhs);
-            if (lhs < rhs) new_vco |= static_cast<std::uint16_t>(1u << lane);
-            if (lhs != rhs) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
-            accumulator_[lane] = static_cast<std::int16_t>(result);
+        case 0x15: { // VSUBC
+            const auto difference = static_cast<std::uint32_t>(lhs) - rhs;
+            accumulator_[lane] = wrap48(static_cast<std::uint16_t>(difference));
+            result = static_cast<std::uint16_t>(difference);
             break;
         }
-        case 0x28: result = lhs & rhs; break;             // VAND
-        case 0x29: result = static_cast<std::uint16_t>(~(lhs & rhs)); break; // VNAND
-        case 0x2A: result = lhs | rhs; break;             // VOR
-        case 0x2B: result = static_cast<std::uint16_t>(~(lhs | rhs)); break; // VNOR
-        case 0x2C: result = lhs ^ rhs; break;             // VXOR
-        case 0x2D: result = static_cast<std::uint16_t>(~(lhs ^ rhs)); break; // VNXOR
+
+        // Signed compare/select family. VCO is an input for the equality
+        // corner cases produced by a preceding VSUBC.
+        case 0x00 + 0x20: // VLT
+        case 0x21: // VEQ
+        case 0x22: // VNE
+        case 0x23: { // VGE
+            const bool equal = lhs == rhs;
+            const bool vco_lo = ((vco_ >> lane) & 1u) != 0;
+            const bool vco_hi = ((vco_ >> (lane + 8u)) & 1u) != 0;
+            bool choose_vs = false;
+            if (function == 0x20u) choose_vs = sl < sr || (equal && vco_hi && vco_lo);
+            else if (function == 0x21u) choose_vs = equal && !vco_hi;
+            else if (function == 0x22u) choose_vs = !equal || vco_hi;
+            else choose_vs = sl > sr || (equal && !(vco_hi && vco_lo));
+            if (choose_vs) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            result = choose_vs ? lhs : rhs;
+            accumulator_[lane] = wrap48(result);
+            break;
+        }
+        case 0x24: { // VCL: low half of a two-part clip comparison
+            const bool opposite = ((vco_ >> lane) & 1u) != 0;
+            const bool not_equal = ((vco_ >> (lane + 8u)) & 1u) != 0;
+            bool low = ((vcc_ >> lane) & 1u) != 0;
+            bool high = ((vcc_ >> (lane + 8u)) & 1u) != 0;
+            if (!opposite && !not_equal) high = lhs >= rhs;
+            if (opposite && !not_equal) {
+                const auto neg_rhs = static_cast<std::uint16_t>(-rhs);
+                low = (vce_ & (1u << lane)) != 0 ? lhs <= neg_rhs : lhs == neg_rhs;
+            }
+            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (high) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            const auto bound = opposite ? static_cast<std::uint16_t>(-rhs) : rhs;
+            const bool choose_bound = opposite ? low : high;
+            result = choose_bound ? bound : lhs;
+            accumulator_[lane] = wrap48(result);
+            break;
+        }
+        case 0x25: // VCH
+        case 0x26: { // VCR
+            const bool opposite = ((lhs ^ rhs) & 0x8000u) != 0;
+            const auto neg_rhs = function == 0x25u
+                ? static_cast<std::uint16_t>(-rhs)
+                : static_cast<std::uint16_t>(~rhs);
+            const bool low = function == 0x25u
+                ? lhs <= neg_rhs : static_cast<std::int16_t>(lhs) <= static_cast<std::int16_t>(neg_rhs);
+            const bool high = function == 0x25u
+                ? static_cast<std::int16_t>(lhs) >= static_cast<std::int16_t>(rhs)
+                : static_cast<std::int16_t>(lhs) >= static_cast<std::int16_t>(rhs);
+            const bool vce = opposite && lhs == static_cast<std::uint16_t>(neg_rhs - 1u);
+            const bool vco_hi = !vce && lhs != (opposite ? neg_rhs : rhs);
+            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (vco_hi) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            if (low) new_vco |= static_cast<std::uint16_t>(1u << lane);
+            if (high) new_vco |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            if (vce) new_vce |= static_cast<std::uint8_t>(1u << lane);
+            const bool clip = opposite ? low : high;
+            result = clip ? (opposite ? neg_rhs : rhs) : lhs;
+            accumulator_[lane] = wrap48(result);
+            break;
+        }
+        case 0x27: { // VMRG
+            const bool choose_vs = ((vcc_ >> lane) & 1u) != 0;
+            result = choose_vs ? lhs : rhs;
+            accumulator_[lane] = wrap48(result);
+            break;
+        }
+        case 0x28: result = lhs & rhs; accumulator_[lane] = wrap48(result); break;
+        case 0x29: result = static_cast<std::uint16_t>(~(lhs & rhs)); accumulator_[lane] = wrap48(result); break;
+        case 0x2A: result = lhs | rhs; accumulator_[lane] = wrap48(result); break;
+        case 0x2B: result = static_cast<std::uint16_t>(~(lhs | rhs)); accumulator_[lane] = wrap48(result); break;
+        case 0x2C: result = lhs ^ rhs; accumulator_[lane] = wrap48(result); break;
+        case 0x2D: result = static_cast<std::uint16_t>(~(lhs ^ rhs)); accumulator_[lane] = wrap48(result); break;
         default: unsupported(); return;
         }
         vr_[vd][lane] = result;
     }
-    if (function == 0x10u || function == 0x11u) vco_ = 0;
-    else if (function == 0x14u || function == 0x15u) vco_ = new_vco;
-}
 
+    if (function == 0x10u || function == 0x11u ||
+        (function >= 0x20u && function <= 0x23u)) {
+        vcc_ = function >= 0x20u ? static_cast<std::uint16_t>(new_vco & 0x00FFu) : 0u;
+        vco_ = 0;
+        vce_ = 0;
+    } else if (function == 0x14u) {
+        std::uint16_t flags = 0;
+        for (unsigned lane = 0; lane < 8; ++lane) {
+            const auto sum = static_cast<std::uint32_t>(vr_[vs][lane]) +
+                             vr_[vt][select[element][lane]];
+            if (sum > 0xFFFFu) flags |= static_cast<std::uint16_t>(1u << lane);
+        }
+        vco_ = flags;
+        vce_ = 0;
+    } else if (function == 0x15u) {
+        std::uint16_t flags = 0;
+        for (unsigned lane = 0; lane < 8; ++lane) {
+            const auto left = vr_[vs][lane];
+            const auto right = vr_[vt][select[element][lane]];
+            const auto difference = static_cast<std::uint32_t>(left) - right;
+            if (left < right) flags |= static_cast<std::uint16_t>(1u << lane);
+            if (left != right) flags |= static_cast<std::uint16_t>(1u << (lane + 8u));
+            (void)difference;
+        }
+        vco_ = flags;
+        vce_ = 0;
+    } else if (function == 0x25u || function == 0x26u) {
+        vcc_ = new_vco;
+        vco_ = new_vco;
+        vce_ = new_vce;
+    } else if (function == 0x24u) {
+        vcc_ = new_vco;
+        vco_ = 0;
+        vce_ = 0;
+    }
+}
 } // namespace jumbo64::emulation
