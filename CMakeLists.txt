@@ -93,7 +93,7 @@ if(JUMBO64_BUILD_APP)
         target_compile_definitions(Jumbo64 PRIVATE JUMBO64_HAS_SDL3=1)
     endif()
     if(WIN32)
-        target_link_libraries(Jumbo64 PRIVATE xinput9_1_0 dxgi)
+        target_link_libraries(Jumbo64 PRIVATE xinput9_1_0 dxgi dinput8 dxguid)
     endif()
     target_compile_definitions(Jumbo64 PRIVATE
         JUMBO64_VERSION="0.1.10"
