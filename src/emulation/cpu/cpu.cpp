@@ -313,37 +313,34 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
     case 0x2F: break; // CACHE: cache operation is modelled as a timing-neutral hint until cache hardware exists
     case 0x33: break; // PREF: prefetch hint; no architectural register result
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
-    case 0x1A: { // LDL: merge left, big-endian
+    case 0x1A: { // LDL, big-endian
         const auto aligned = effective & ~7u;
-        const auto shift_bytes = effective & 7u;
-        const auto memory = bus_.read64(physical_address(aligned));
-        const auto shift_bits = shift_bytes * 8u;
-        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
-        set_reg(rt, (reg(rt) & preserve) | (memory >> shift_bits));
-        break;
-    }
-    case 0x1B: { // LDR: merge right, big-endian
-        const auto aligned = effective & ~7u;
-        const auto shift_bytes = effective & 7u;
-        const auto shift_bits = (7u - shift_bytes) * 8u;
+        const auto shift_bits = (effective & 7u) * 8u;
         const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
         set_reg(rt, (reg(rt) & preserve) | (bus_.read64(physical_address(aligned)) << shift_bits));
         break;
     }
+    case 0x1B: { // LDR, big-endian
+        const auto aligned = effective & ~7u;
+        const auto shift_bits = (7u - (effective & 7u)) * 8u;
+        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
+        set_reg(rt, (reg(rt) & preserve) | (bus_.read64(physical_address(aligned)) >> shift_bits));
+        break;
+    }
     case 0x22: { // LWL, big-endian
         const auto aligned = effective & ~3u;
-        const auto memory = bus_.read32(physical_address(aligned));
         const auto shift_bits = (effective & 3u) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
-        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) | (memory >> shift_bits)));
+        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) |
+                                  (bus_.read32(physical_address(aligned)) << shift_bits)));
         break;
     }
     case 0x26: { // LWR, big-endian
         const auto aligned = effective & ~3u;
         const auto shift_bits = (3u - (effective & 3u)) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
         set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) |
-                                  (bus_.read32(physical_address(aligned)) << shift_bits)));
+                                  (bus_.read32(physical_address(aligned)) >> shift_bits)));
         break;
     }
     case 0x28: store(effective, 1, rhs); break;
