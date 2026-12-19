@@ -1,8 +1,37 @@
 cmake_minimum_required(VERSION 3.24)
 project(Jumbo64 VERSION 0.1.0 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
 option(JUMBO64_BUILD_TESTS "Build Jumbo64 tests" ON)
 option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
+
+add_library(jumbo64_core
+    src/emulation/emulator.cpp
+    src/emulation/n64.cpp
+    src/emulation/memory/memory_map.cpp
+    src/emulation/memory/ram.cpp
+    src/emulation/memory/system_bus.cpp
+    src/emulation/misc/device_scheduler.cpp
+)
+
+target_include_directories(jumbo64_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/emulation")
+target_compile_features(jumbo64_core PUBLIC cxx_std_20)
+
+if(MSVC)
+    target_compile_options(jumbo64_core PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(jumbo64_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(JUMBO64_BUILD_TESTS)
+    enable_testing()
+    add_executable(jumbo64_core_tests tests/core/core_tests.cpp)
+    target_link_libraries(jumbo64_core_tests PRIVATE jumbo64_core)
+    add_test(NAME jumbo64_core_tests COMMAND jumbo64_core_tests)
+endif()
+
 message(STATUS "Configuring Jumbo64 ${PROJECT_VERSION}")
+message(STATUS "Portable user-data mode: ${JUMBO64_PORTABLE_MODE}")
