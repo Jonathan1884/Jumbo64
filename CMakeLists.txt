@@ -79,6 +79,8 @@ if(JUMBO64_BUILD_APP)
         executable/jumbo64.qrc
         src/QtWidgets/main_window.hpp
         src/QtWidgets/main_window.cpp
+        src/QtWidgets/settings_dialog.hpp
+        src/QtWidgets/settings_dialog.cpp
         src/QtWidgets/about_dialog.hpp
         src/QtWidgets/about_dialog.cpp
     )
