@@ -12,6 +12,7 @@ constexpr std::uint32_t DiskDriveExpansionBase = 0x00400000u;
 
 N64::N64(bool attach_64dd)
     : rdram_(std::make_shared<Ram>(NativeRdramSize)),
+      cartridge_(std::make_shared<Cartridge>()),
       disk_drive_(attach_64dd ? std::make_shared<DiskDrive64>() : nullptr),
       bus_(memory_map_), cpu_(bus_) {
     mi_ = std::make_shared<MipsInterface>([this](bool pending) {
