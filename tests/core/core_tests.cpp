@@ -119,56 +119,54 @@ int main() {
         vector_rsp.write_imem(3, static_cast<std::uint8_t>(op));
         vector_rsp.set_pc(0);
         vector_rsp.set_halted(false);
-        CHECK(vector_rsp.run(1) == 1u);
+        return vector_rsp.run(1) == 1u;
     };
     for (std::uint8_t lane = 0; lane < 8; ++lane) {
         vector_rsp.set_vector_element(1, lane, 0x4000u);
         vector_rsp.set_vector_element(2, lane, 0x4000u);
     }
-    execute_vector(0x00); // VMULF: (0.5 * 0.5) rounded to 1.15.
+    CHECK(execute_vector(0x00)); // VMULF: (0.5 * 0.5) rounded to 1.15.
     CHECK(vector_rsp.vector_element(3, 0) == 0x2000u);
-    execute_vector(0x1D, 9, 0, 0, 4); // VSAR ACC_MD.
+    CHECK(execute_vector(0x1D, 9, 0, 0, 4)); // VSAR ACC_MD.
     CHECK(vector_rsp.vector_element(4, 0) == 0x2000u);
-    execute_vector(0x08); // VMACF adds another 0.25 without discarding precision.
+    CHECK(execute_vector(0x08)); // VMACF adds another 0.25 without discarding precision.
     CHECK(vector_rsp.vector_element(3, 0) == 0x4000u);
-    execute_vector(0x1D, 9, 0, 0, 4);
+    CHECK(execute_vector(0x1D, 9, 0, 0, 4));
     CHECK(vector_rsp.vector_element(4, 0) == 0x4000u);
 
     // Partial products preserve the distinct signed/unsigned operand formats.
     vector_rsp.set_vector_element(1, 0, 0x0001u);
     vector_rsp.set_vector_element(2, 0, 0x0002u);
-    execute_vector(0x04); // VMUDL: unsigned product >> 16.
+    CHECK(execute_vector(0x04)); // VMUDL: unsigned product >> 16.
     CHECK(vector_rsp.vector_element(3, 0) == 0u);
-    execute_vector(0x1D, 10, 0, 0, 4); // ACC_LO.
+    CHECK(execute_vector(0x1D, 10, 0, 0, 4)); // ACC_LO.
     CHECK(vector_rsp.vector_element(4, 0) == 0u);
-    execute_vector(0x07); // VMUDH: signed product shifted into ACC[47:16].
+    CHECK(execute_vector(0x07)); // VMUDH: signed product shifted into ACC[47:16].
     CHECK(vector_rsp.vector_element(3, 0) == 2u);
 
     // VLT/VEQ/VNE/VGE select VS or VT and update only VCC_LO.
-    const std::uint16_t left_values[4] = {1u, 5u, 7u, 9u};
-    const std::uint16_t right_values[4] = {2u, 5u, 6u, 9u};
-    for (unsigned lane = 0; lane < 4; ++lane) {
+    const std::uint16_t left_values[8] = {1u, 5u, 7u, 9u, 0xFFFFu, 0u, 10u, 4u};
+    const std::uint16_t right_values[8] = {2u, 5u, 6u, 9u, 1u, 1u, 9u, 5u};
+    for (unsigned lane = 0; lane < 8; ++lane) {
         vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), left_values[lane]);
         vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane), right_values[lane]);
     }
-    vector_rsp.set_vector_element(1, 4, 0xFFFFu);
-    vector_rsp.set_vector_element(2, 4, 1u);
-    execute_vector(0x20); // VLT
-    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x0003u);
+    CHECK(execute_vector(0x20)); // VLT
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x00B1u);
     CHECK(vector_rsp.vco() == 0u && vector_rsp.vce() == 0u);
     CHECK(vector_rsp.vector_element(3, 0) == 1u && vector_rsp.vector_element(3, 2) == 6u);
-    execute_vector(0x21); // VEQ
+    CHECK(execute_vector(0x21)); // VEQ
     CHECK((vector_rsp.vcc() & 0x00FFu) == 0x000Au);
-    execute_vector(0x22); // VNE
-    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x0005u);
-    execute_vector(0x23); // VGE
-    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x00FCu);
+    CHECK(execute_vector(0x22)); // VNE
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x00F5u);
+    CHECK(execute_vector(0x23)); // VGE
+    CHECK((vector_rsp.vcc() & 0x00FFu) == 0x004Eu);
 
     // Broadcast element 8 selects lane zero for all eight operations.
     vector_rsp.set_vector_element(2, 0, 3u);
     for (unsigned lane = 0; lane < 8; ++lane)
         vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), static_cast<std::uint16_t>(lane + 1u));
-    execute_vector(0x20, 8); // VLT with VT[0] broadcast.
+    CHECK(execute_vector(0x20, 8)); // VLT with VT[0] broadcast.
     CHECK(vector_rsp.vector_element(3, 0) == 1u);
     CHECK(vector_rsp.vector_element(3, 1) == 2u);
     CHECK(vector_rsp.vector_element(3, 3) == 3u);
@@ -176,10 +174,10 @@ int main() {
     // VCH records sign/clip state in VCO, VCC and VCE; VCL consumes it.
     vector_rsp.set_vector_element(1, 0, 0xFFF0u); // -16
     vector_rsp.set_vector_element(2, 0, 0x0010u); // +16
-    execute_vector(0x25); // VCH
+    CHECK(execute_vector(0x25)); // VCH
     CHECK((vector_rsp.vco() & 1u) != 0);
     CHECK((vector_rsp.vcc() & 1u) != 0);
-    execute_vector(0x24); // VCL
+    CHECK(execute_vector(0x24)); // VCL
     CHECK((vector_rsp.vco() & 0xFFFFu) == 0u);
     CHECK((vector_rsp.vce() & 1u) == 0u);
 
