@@ -135,7 +135,7 @@ public:
             }
             const QString direction = joystick_direction(state.lX / 32767.0, -state.lY / 32767.0);
             if (!direction.isEmpty()) return QStringLiteral("DirectInput: %1 %2").arg(entry.name).arg(direction);
-            if (state.rglSlider[0] > 27852) return QStringLiteral("DirectInput: %1 Trigger").arg(entry.name);
+            if (state.rglSlider[0] > 29490) return QStringLiteral("DirectInput: %1 Trigger").arg(entry.name);
         }
         return {};
     }
@@ -154,7 +154,7 @@ private:
             device->Release();
             return DIENUM_CONTINUE;
         }
-        const DWORD axisOffsets[] = {DIJOFS_X, DIJOFS_Y, DIJOFS_Z, DIJOFS_RX, DIJOFS_RY, DIJOFS_RZ};
+        const DWORD axisOffsets[] = {DIJOFS_X, DIJOFS_Y, DIJOFS_Z, DIJOFS_RX, DIJOFS_RY, DIJOFS_RZ, DIJOFS_SLIDER(0), DIJOFS_SLIDER(1)};
         for (const DWORD offset : axisOffsets) {
             DIPROPRANGE range{};
             range.diph.dwSize = sizeof(range);
