@@ -47,7 +47,6 @@ private:
 
     template<std::size_t N>
     [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address, bool fill);
-    template<std::size_t N>
     void writeback(Line& item) noexcept;
     template<std::size_t N>
     void invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
