@@ -11,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+#include <utility>
 
 using namespace jumbo64::emulation;
 
