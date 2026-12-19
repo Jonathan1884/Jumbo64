@@ -37,6 +37,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QStringList>
 
 namespace jumbo64::ui {
 namespace {
