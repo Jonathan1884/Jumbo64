@@ -160,7 +160,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
         case 0x07: set_reg(rd, sign_extend32(static_cast<std::uint32_t>(
                       std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(rhs)) >> (lhs & 31u)))); break; // SRAV
         case 0x08: next_pc_ = static_cast<std::uint32_t>(lhs); break; // JR
-        case 0x09: set_reg(rd == 0 ? 31 : rd, static_cast<std::uint64_t>(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
+        case 0x09: set_reg(rd, static_cast<std::uint64_t>(instruction_pc + 8u)); next_pc_ = static_cast<std::uint32_t>(lhs); break; // JALR
         case 0x0D: raise(Exception::ReservedInstruction); break; // BREAK (exception plumbing pending)
         case 0x20: case 0x22: { // ADD / SUB with overflow
             const auto a = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
@@ -205,14 +205,16 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
     case 0x05: if (lhs != rhs) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break;
     case 0x06: if (signed64(lhs) <= 0) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break;
     case 0x07: if (signed64(lhs) > 0) next_pc_ = instruction_pc + 4u + (static_cast<std::uint32_t>(simm) << 2); break;
-    case 0x08: { // ADDI
-        const auto a = signed64(lhs);
+    case 0x08: { // ADDI: signed 32-bit operation, sign-extended to 64 bits
+        const auto a = static_cast<std::int64_t>(
+            std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
         const auto result = a + static_cast<std::int64_t>(simm);
-        if ((simm > 0 && result < a) || (simm < 0 && result > a)) {
+        if (result < std::numeric_limits<std::int32_t>::min() ||
+            result > std::numeric_limits<std::int32_t>::max()) {
             raise(Exception::ArithmeticOverflow);
             break;
         }
-        set_reg(rt, static_cast<std::uint64_t>(result));
+        set_reg(rt, sign_extend32(static_cast<std::uint32_t>(result)));
         break;
     }
     case 0x09: set_reg(rt, sign_extend32(static_cast<std::uint32_t>(lhs) + static_cast<std::uint32_t>(simm))); break; // ADDIU
