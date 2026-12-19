@@ -1,21 +1,26 @@
 #include "n64.hpp"
 
-#include <stdexcept>
-
 namespace jumbo64::emulation {
 namespace {
-constexpr std::uint32_t RdramBase = 0x00000000u;
+constexpr std::uint32_t NativeRdramBase = 0x00000000u;
+constexpr std::uint32_t NativeRdramSize = 4u * 1024u * 1024u;
+constexpr std::uint32_t DiskDriveExpansionBase = 0x00400000u;
 }
 
-N64::N64(std::size_t rdram_size)
-    : rdram_(std::make_shared<Ram>(rdram_size)), bus_(memory_map_), cpu_(bus_) {
-    if (rdram_size != 4 * 1024 * 1024 && rdram_size != 8 * 1024 * 1024)
-        throw std::invalid_argument("N64 RDRAM must be configured as 4 MiB or 8 MiB");
+N64::N64(bool attach_64dd)
+    : rdram_(std::make_shared<Ram>(NativeRdramSize)),
+      disk_drive_(attach_64dd ? std::make_shared<DiskDrive64>() : nullptr),
+      bus_(memory_map_), cpu_(bus_) {
     configure_memory_map();
 }
 
 void N64::configure_memory_map() {
-    memory_map_.map_device(RdramBase, static_cast<std::uint32_t>(rdram_->size()), rdram_);
+    memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
+    if (disk_drive_) {
+        memory_map_.map_device(DiskDriveExpansionBase,
+                               static_cast<std::uint32_t>(disk_drive_->expansion_ram_size()),
+                               disk_drive_);
+    }
 }
 
 void N64::power_on() {
@@ -24,6 +29,8 @@ void N64::power_on() {
 
 void N64::reset() {
     rdram_->clear();
+    if (disk_drive_)
+        disk_drive_->reset();
     scheduler_.reset();
     cpu_.reset();
     bus_.set_open_bus_value(0xFFFFFFFFu);
