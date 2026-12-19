@@ -20,6 +20,9 @@ public:
     };
 
     explicit Cpu(SystemBus& bus) noexcept;
+    ~Cpu();
+    Cpu(const Cpu&) = delete;
+    Cpu& operator=(const Cpu&) = delete;
     void reset() noexcept;
     [[nodiscard]] bool step();
 
