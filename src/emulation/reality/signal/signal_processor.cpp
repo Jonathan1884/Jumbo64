@@ -9,7 +9,6 @@ namespace {
 constexpr std::uint32_t StatusHalt = 1u << 0;
 constexpr std::uint32_t StatusBroke = 1u << 1;
 constexpr std::uint32_t StatusDmaBusy = 1u << 2;
-constexpr std::uint32_t StatusDmaFull = 1u << 3;
 constexpr std::uint32_t StatusSingleStep = 1u << 5;
 constexpr std::uint32_t StatusInterruptOnBreak = 1u << 6;
 constexpr std::uint32_t StatusSignalShift = 7;
