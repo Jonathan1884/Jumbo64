@@ -41,6 +41,8 @@
 #include <QOperatingSystemVersion>
 #include <QStringList>
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <vector>
 
 #ifdef Q_OS_WIN
