@@ -74,6 +74,14 @@ int main() {
     CHECK((bus.read32(0x04300008u) & 1u) != 0);
     bus.write32(0x04040010u, 1u << 3); // Clear SP interrupt.
     CHECK((bus.read32(0x04300008u) & 1u) == 0);
+    bus.write32(0x04040010u, 1u << 2); // Clear BROKE.
+    CHECK(!emulator.console().sp().rsp().broke());
+    bus.write32(0x04080000u, 0u);
+    bus.write32(0x04040010u, 1u << 6); // Enable single-step.
+    bus.write32(0x04040010u, 1u); // Release HALT.
+    CHECK(emulator.console().sp().run_rsp(16) == 1u);
+    CHECK(emulator.console().sp().rsp().reg(1) == 42u);
+    CHECK((bus.read32(0x04040010u) & 1u) != 0); // Single-step reasserts HALT.
 
 
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
