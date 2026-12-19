@@ -45,6 +45,7 @@ private:
     std::uint32_t next_pc_{0xBFC00004u};
     Exception exception_{Exception::None};
     std::uint32_t fault_pc_{0};
+    std::uint32_t current_instruction_pc_{0};
     std::uint32_t bad_vaddr_{0};
     bool halted_{false};
 
