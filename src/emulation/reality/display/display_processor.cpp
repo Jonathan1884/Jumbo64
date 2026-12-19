@@ -16,6 +16,7 @@ DisplayProcessor::DisplayProcessor(SystemBus& bus, DmemRead dmem_read,
 
 void DisplayProcessor::reset() noexcept {
     registers_.fill(0);
+    status_ = 0;
     current_ = 0;
     color_image_address_ = 0;
     color_image_width_ = 320;
@@ -29,7 +30,7 @@ void DisplayProcessor::reset() noexcept {
 std::uint32_t DisplayProcessor::read_register(std::uint8_t index) const noexcept {
     switch (index) {
     case 2: return current_;
-    case 3: return registers_[3];
+    case 3: return status_;
     case 4: return 0; // Clock count is not cycle-accurate yet.
     case 5: return 0; // Command buffer is drained synchronously.
     case 6: return 0; // Pipeline is synchronous in this first implementation.
@@ -67,14 +68,15 @@ void DisplayProcessor::write_register(std::uint8_t index, std::uint32_t value) {
         process_commands();
         break;
     case 3: { // DP_STATUS write-one command bits.
-        auto status = registers_[3];
+        auto status = status_;
         if (value & (1u << 0)) status &= ~(1u << 0); // clear XBUS_DMEM
         if (value & (1u << 1)) status |=  (1u << 0); // set XBUS_DMEM
         if (value & (1u << 2)) status &= ~(1u << 1); // clear FREEZE
         if (value & (1u << 3)) status |=  (1u << 1); // set FREEZE
         if (value & (1u << 4)) status &= ~(1u << 2); // clear FLUSH
         if (value & (1u << 5)) status |=  (1u << 2); // set FLUSH
-        registers_[3] = status;
+        status_ = status;
+        registers_[3] = 0;
         if (value & (1u << 5)) current_ = registers_[1];
         break;
     }
@@ -83,7 +85,7 @@ void DisplayProcessor::write_register(std::uint8_t index, std::uint32_t value) {
 }
 
 std::uint64_t DisplayProcessor::read_command(std::uint32_t address) const {
-    if (registers_[3] & (1u << 0)) {
+    if (status_ & (1u << 0)) {
         if (!dmem_read_) return 0;
         const auto a = static_cast<std::uint16_t>(address & 0x0FF8u);
         std::uint64_t value = 0;
@@ -95,7 +97,7 @@ std::uint64_t DisplayProcessor::read_command(std::uint32_t address) const {
 }
 
 void DisplayProcessor::process_commands() {
-    if (registers_[3] & (1u << 1)) return; // FREEZE
+    if (status_ & (1u << 1)) return; // FREEZE
     const auto end = registers_[1];
     std::uint32_t safety = 0;
     while (current_ < end && safety++ < 1'000'000u) {
@@ -165,7 +167,6 @@ void DisplayProcessor::fill_rectangle(std::uint32_t xh, std::uint32_t yh,
     const std::uint32_t bytes_per_pixel = color_image_size_ == 2u ? 2u : 4u;
     const auto max_pixels = (0x01000000u - color_image_address_) / bytes_per_pixel;
     for (auto y = top; y < bottom; ++y) {
-        const auto row = color_image_address_ + y * color_image_width_ * bytes_per_pixel;
         for (auto x = left; x < right; ++x) {
             const auto pixel = y * color_image_width_ + x;
             if (pixel >= max_pixels) continue;
@@ -177,7 +178,6 @@ void DisplayProcessor::fill_rectangle(std::uint32_t xh, std::uint32_t yh,
                 bus_.write32(address, fill_color_);
             }
         }
-        (void)row;
     }
 }
 
