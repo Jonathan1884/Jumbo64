@@ -211,7 +211,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     const bool control_transfer =
         opcode == 0x01u || opcode == 0x02u || opcode == 0x03u ||
         (opcode >= 0x04u && opcode <= 0x07u) ||
-        opcode == 0x14u || opcode == 0x15u ||
+        opcode == 0x14u || opcode == 0x15u || opcode == 0x16u || opcode == 0x17u ||
         (opcode == 0x00u && (function == 0x08u || function == 0x09u));
     if (control_transfer) next_is_delay_slot_ = true;
 
@@ -367,8 +367,24 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         break;
     case 0x04: if (lhs == rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
     case 0x05: if (lhs != rhs) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
-    case 0x06: if (signed64(lhs) <= 0) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
-    case 0x07: if (signed64(lhs) > 0) { next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true; } break;
+    case 0x06:
+        if (rt != 0u) { raise(Exception::ReservedInstruction); break; }
+        if (signed64(lhs) <= 0) next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4);
+        break;
+    case 0x07:
+        if (rt != 0u) { raise(Exception::ReservedInstruction); break; }
+        if (signed64(lhs) > 0) next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4);
+        break;
+    case 0x16: // BLEZL: annul the delay slot when not taken
+        if (rt != 0u) { raise(Exception::ReservedInstruction); break; }
+        if (signed64(lhs) <= 0) next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4);
+        else { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
+        break;
+    case 0x17: // BGTZL
+        if (rt != 0u) { raise(Exception::ReservedInstruction); break; }
+        if (signed64(lhs) > 0) next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4);
+        else { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
+        break;
     case 0x08: { // ADDI: signed 32-bit operation, sign-extended to 64 bits
         const auto a = static_cast<std::int64_t>(
             std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(lhs)));
