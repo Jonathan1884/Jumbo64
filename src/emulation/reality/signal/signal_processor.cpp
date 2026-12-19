@@ -23,6 +23,17 @@ SignalProcessor::SignalProcessor(SystemBus& bus, InterruptCallback callback)
     reset();
 }
 
+std::uint32_t SignalProcessor::run_rsp(std::uint32_t instruction_budget) {
+    if ((status_ & StatusSingleStep) == 0) return rsp_.run(instruction_budget);
+    if (rsp_.halted()) return 0;
+    const auto executed = rsp_.run(1);
+    if (!rsp_.halted()) {
+        rsp_.set_halted(true);
+        status_ |= StatusHalt;
+    }
+    return executed;
+}
+
 void SignalProcessor::reset() noexcept {
     rsp_.reset();
     sp_mem_addr_ = dram_addr_ = read_length_ = write_length_ = 0;
@@ -121,7 +132,7 @@ void SignalProcessor::write_register(std::uint8_t index, std::uint32_t value) {
 void SignalProcessor::write_status_commands(std::uint32_t commands) {
     if (commands & (1u << 0)) { status_ &= ~StatusHalt; rsp_.set_halted(false); }
     if (commands & (1u << 1)) { status_ |= StatusHalt; rsp_.set_halted(true); }
-    if (commands & (1u << 2)) status_ &= ~StatusBroke;
+    if (commands & (1u << 2)) { status_ &= ~StatusBroke; rsp_.clear_broke(); }
     if (commands & (1u << 3)) update_interrupt(false);
     if (commands & (1u << 4)) update_interrupt(true);
     if (commands & (1u << 5)) status_ &= ~StatusSingleStep;
