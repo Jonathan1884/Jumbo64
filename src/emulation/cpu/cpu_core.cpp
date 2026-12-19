@@ -220,7 +220,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     const auto effective = lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm));
 
     const bool control_transfer =
-        opcode == 0x01u || opcode == 0x02u || opcode == 0x03u ||
+        (opcode == 0x01u && (rt <= 3u || (rt >= 16u && rt <= 19u))) || opcode == 0x02u || opcode == 0x03u ||
         (opcode >= 0x04u && opcode <= 0x07u) ||
         opcode == 0x14u || opcode == 0x15u || opcode == 0x16u || opcode == 0x17u ||
         (opcode == 0x00u && (function == 0x08u || function == 0x09u));

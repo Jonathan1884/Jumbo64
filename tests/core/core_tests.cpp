@@ -189,6 +189,15 @@ int main() {
     CHECK(cpu.exception() == Cpu::Exception::Trap);
     CHECK(((cpu.cp0().cause() >> 2) & 31u) == 13u);
 
+    // Immediate traps use REGIMM encoding but do not create a branch delay slot.
+    cpu.reset();
+    cpu.set_reg(1, 10);
+    bus.write32(code_base, 0x04280005u); // TGEI r1, 5
+    cpu.set_pc(virtual_code_base);
+    CHECK(!cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::Trap);
+    CHECK((cpu.cp0().cause() & (1ull << 31)) == 0);
+
     // Debugger utilities and code-cache bookkeeping are independently testable.
     CHECK(CpuDisassembler::disassemble(0x24010005u) == "ADDIU r1, r0, 5");
     CpuCallStack call_stack;

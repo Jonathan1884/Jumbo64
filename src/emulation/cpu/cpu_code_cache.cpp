@@ -1,6 +1,7 @@
 #include "cpu_code_cache.hpp"
 #include <algorithm>
 #include <limits>
+#include <utility>
 namespace jumbo64::emulation {
 const CpuCodeCache::Block* CpuCodeCache::find(std::uint64_t pc) const noexcept {
     const auto it = blocks_.find(pc);
