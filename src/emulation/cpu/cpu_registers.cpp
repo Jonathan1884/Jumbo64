@@ -70,7 +70,7 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
     // 64-bit GPRs. kseg0/kseg1 bypass the TLB; kuseg/ksseg/kseg3 use it.
     const auto upper = address >> 32;
     const auto low = static_cast<std::uint32_t>(address);
-    const bool sign_extended_32 = upper == ((low & 0x80000000u) ? 0xFFFFFFFFull : 0ull);
+    const bool sign_extended_32 = upper == 0 || upper == 0xFFFFFFFFull;
     if (sign_extended_32) {
         const auto segment = low >> 29;
         if (segment == 4u || segment == 5u)
