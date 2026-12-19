@@ -131,7 +131,7 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     switch (operation & 0x1Fu) {
     // Primary instruction-cache operations.
     case 0x00: index_invalidate(instruction_, address, false); break; // Index invalidate
-    case 0x04: index_invalidate(instruction_, address, false); break; // Index load tag (tag array modeled as invalid)
+    case 0x04: break; // Index load tag requires CP0 TagLo/TagHi modeling
     case 0x10: invalidate(instruction_, address, false); break;       // Hit invalidate
     case 0x14: { // Hit invalidate/fill
         auto& item = line(instruction_, address, true);
@@ -140,7 +140,7 @@ void CpuCache::operate(std::uint8_t operation, std::uint32_t address) noexcept {
     }
     // Primary data-cache operations.
     case 0x01: index_invalidate(data_, address, true); break; // Index writeback invalidate
-    case 0x05: index_invalidate(data_, address, false); break; // Index load tag
+    case 0x05: break; // Index load tag requires CP0 TagLo/TagHi modeling
     case 0x11: invalidate(data_, address, false); break; // Hit invalidate
     case 0x15: invalidate(data_, address, true); break;  // Hit writeback invalidate
     case 0x19: { // Hit writeback (does not allocate on a miss)
