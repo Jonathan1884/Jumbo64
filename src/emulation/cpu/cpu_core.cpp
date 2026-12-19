@@ -461,7 +461,9 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
             else if (likely) { pc_ = next_pc_; next_pc_ += 4u; next_is_delay_slot_ = false; }
             break;
         }
-        case 0x10: case 0x11: case 0x14: case 0x15: {
+        case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15:
+        case 0x16: case 0x17: case 0x18: case 0x19: case 0x1A: case 0x1B:
+        case 0x1C: case 0x1D: case 0x1E: case 0x1F: {
             if (!fpu_.execute(instruction, fr)) raise(Exception::ReservedInstruction);
             else if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
             break;
