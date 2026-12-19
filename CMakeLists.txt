@@ -4,9 +4,11 @@ project(Jumbo64 VERSION 0.1.0 DESCRIPTION "Cross-platform Nintendo 64 emulator" 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 option(JUMBO64_BUILD_TESTS "Build Jumbo64 tests" ON)
-option(JUMBO64_BUILD_APP "Build the Jumbo64 application" ON)
+option(JUMBO64_BUILD_APP "Build the Jumbo64 Qt application" ON)
 option(JUMBO64_PORTABLE_MODE "Store user data beside the executable" OFF)
 
 add_library(jumbo64_core
@@ -28,14 +30,27 @@ else()
 endif()
 
 if(JUMBO64_BUILD_APP)
-    add_executable(Jumbo64 executable/main.cpp)
-    target_link_libraries(Jumbo64 PRIVATE jumbo64_core)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+
+    add_executable(Jumbo64
+        executable/main.cpp
+        executable/jumbo64.qrc
+        src/QtWidgets/main_window.hpp
+        src/QtWidgets/main_window.cpp
+        src/QtWidgets/about_dialog.hpp
+        src/QtWidgets/about_dialog.cpp
+    )
+    target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
     target_compile_definitions(Jumbo64 PRIVATE
-        JUMBO64_VERSION="${PROJECT_VERSION}"
+        JUMBO64_VERSION="0.1.00"
     )
 
     if(JUMBO64_PORTABLE_MODE)
         target_compile_definitions(Jumbo64 PRIVATE JUMBO64_PORTABLE_MODE=1)
+    endif()
+
+    if(WIN32)
+        set_target_properties(Jumbo64 PROPERTIES WIN32_EXECUTABLE TRUE)
     endif()
 
     if(MSVC)
