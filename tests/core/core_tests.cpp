@@ -393,6 +393,11 @@ int main() {
         bus.write32(code_base + static_cast<std::uint32_t>(i * 4), isolation_program[i]);
     cpu.set_pc(virtual_code_base);
     for (int i = 0; i < 4; ++i) CHECK(cpu.step());
+    std::cerr << "Cache isolation diagnostics: r5=0x" << std::hex << cpu.reg(5)
+              << ", D-cache=0x" << cpu.caches().read32(0x00008000u)
+              << ", bus=0x" << bus.read32(0x00008000u)
+              << ", Status=0x" << cpu.cp0().status()
+              << std::dec << '\\n';
     CHECK(bus.read32(0x00008000u) == 0x12345678u);
     CHECK(cpu.reg(5) == 0xCAFED00Du);
 
