@@ -633,11 +633,11 @@ int main() {
     // FS flushes denormal results to the directed-rounding minimum normal or signed zero.
     fpu.reset();
     fpu.write_control(31, 1u << 24);
-    fpu.write_single(1, false, 1u); // Smallest positive subnormal.
-    fpu.write_single(2, false, 0u);
-    const auto add_subnormal = (0x11u << 26) | (16u << 21) | (2u << 16) |
-                               (1u << 11) | (3u << 6) | 0x00u;
-    CHECK(fpu.execute(add_subnormal, false));
+    fpu.write_single(1, false, 0x00800000u); // Smallest positive normal.
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(0.5f));
+    const auto multiply_subnormal = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                    (1u << 11) | (3u << 6) | 0x02u;
+    CHECK(fpu.execute(multiply_subnormal, false));
     CHECK(fpu.read_single(3, false) == 0u);
     CHECK((fpu.read_control(31) & (1u << 13)) != 0);
     CHECK((fpu.read_control(31) & (1u << 12)) != 0);
@@ -668,7 +668,9 @@ int main() {
     fpu.write_single(1, false, 1u); // Denormal source.
     fpu.write_single(2, false, 0u);
     fpu.write_single(3, false, 0xDEADBEEFu);
-    CHECK(fpu.execute(add_subnormal, false));
+    const auto add_denormal_input = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                    (1u << 11) | (3u << 6) | 0x00u;
+    CHECK(fpu.execute(add_denormal_input, false));
     CHECK((fpu.read_control(31) & (1u << 17)) != 0);
     CHECK(fpu.read_single(3, false) == 0xDEADBEEFu);
 
