@@ -223,6 +223,26 @@ int main() {
     assert(cpu.exception() == Cpu::Exception::Interrupt);
     assert(cpu.cp0().epc() == virtual_code_base + 8u);
 
+    // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
+    cpu.reset();
+    bus.write32(0x00008000u, 0x12345678u);
+    cpu.set_reg(1, 0x80008000u);
+    cpu.set_reg(2, 0x00410000u); // BEV + IsC, SwC=0 selects D-cache
+    cpu.set_reg(3, 0xCAFED00Du);
+    cpu.set_reg(4, 0x00400000u); // Clear IsC
+    const std::uint32_t isolation_program[] = {
+        0x40826000u, // MTC0 r2, Status
+        0xAC230000u, // SW r3, 0(r1) while isolated
+        0x40846000u, // MTC0 r4, Status
+        0x8C250000u  // LW r5, 0(r1) from the modified cache line
+    };
+    for (std::size_t i = 0; i < std::size(isolation_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), isolation_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 4; ++i) assert(cpu.step());
+    assert(bus.read32(0x00008000u) == 0x12345678u);
+    assert(cpu.reg(5) == 0xCAFED00Du);
+
     // D-cache is write-back: bus memory is updated on explicit writeback
     // or dirty-line eviction, not immediately on every cached store.
     cpu.caches().reset();
