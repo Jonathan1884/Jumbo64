@@ -26,6 +26,7 @@ public:
     [[nodiscard]] std::uint16_t pc() const noexcept { return pc_; }
     void set_pc(std::uint16_t value) noexcept;
     void set_halted(bool halted) noexcept { halted_ = halted; }
+    void clear_broke() noexcept { broke_ = false; }
     [[nodiscard]] std::uint32_t reg(std::uint8_t index) const noexcept;
     void set_reg(std::uint8_t index, std::uint32_t value) noexcept;
     [[nodiscard]] std::uint16_t vector_element(std::uint8_t reg, std::uint8_t element) const noexcept;
