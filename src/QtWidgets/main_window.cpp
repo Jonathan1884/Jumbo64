@@ -22,6 +22,7 @@
 #include <QMenuBar>
 #include <QStyle>
 #include <QIcon>
+#include <QKeySequence>
 #include <QByteArray>
 
 namespace jumbo64::ui {
