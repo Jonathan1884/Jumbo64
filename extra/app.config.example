@@ -1,0 +1,14 @@
+# Jumbo64 portable configuration example
+# The application generates app.config with validated values.
+
+[general]
+language = eng
+
+[paths]
+# rom_directory =
+
+[input]
+# controller_1 =
+
+[ui]
+# theme =
