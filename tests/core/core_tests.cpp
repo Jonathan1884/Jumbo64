@@ -137,6 +137,49 @@ int main() {
     assert(cpu.reg(8) == 0xFFFFFFFFFFFFFFFFull);
     assert(cpu.reg(9) == 0 && cpu.reg(10) == 0xFFFFFFFFFFFFFFFEull);
 
+    // Direct TLB validation: paired pages, ASIDs, global entries, permissions,
+    // variable page masks, probe/readback, and fault classification.
+    CpuRegisters tlb_validation;
+    tlb_validation.reset();
+    tlb_validation.write(10, 0x00400011u); // VPN + ASID 0x11
+    tlb_validation.write(2, 0x000000C7u);  // PFN 3, G/V/D
+    tlb_validation.write(3, 0x00000107u);  // PFN 4, G/V/D
+    tlb_validation.tlb_write_indexed();
+    auto even_page = tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read);
+    auto odd_page = tlb_validation.translate(0x00404123u, CpuRegisters::Access::Read);
+    assert(even_page.status == CpuRegisters::Translation::Success && even_page.physical_address == 0x3123u);
+    assert(odd_page.status == CpuRegisters::Translation::Success && odd_page.physical_address == 0x4123u);
+    tlb_validation.write(10, 0x00400022u);
+    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Miss);
+    tlb_validation.write(10, 0x00400011u);
+    tlb_validation.tlb_probe();
+    assert((tlb_validation.read(0) & 0x80000000ull) == 0);
+    assert((tlb_validation.read(0) & 31u) == 0);
+    tlb_validation.write(0, 0);
+    tlb_validation.tlb_read();
+    assert(tlb_validation.read(10) == 0x00400011u);
+    assert(tlb_validation.read(2) == 0xC7u && tlb_validation.read(3) == 0x107u);
+
+    tlb_validation.write(2, 0x000000C5u); // Valid, but not dirty
+    tlb_validation.tlb_write_indexed();
+    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
+    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Write).status == CpuRegisters::Translation::Modified);
+    tlb_validation.write(2, 0x000000C1u); // Dirty, but invalid
+    tlb_validation.tlb_write_indexed();
+    assert(tlb_validation.translate(0x00400123u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Invalid);
+
+    tlb_validation.write(10, 0x00800011u);
+    tlb_validation.write(5, 0x00006000u); // 16 KiB pages (32 KiB pair)
+    tlb_validation.write(2, 0x00000807u); // PFN 0x20, G/V/D
+    tlb_validation.write(3, 0x00000907u); // PFN 0x24, G/V/D
+    tlb_validation.tlb_write_indexed();
+    auto large_even = tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read);
+    auto large_odd = tlb_validation.translate(0x00805234u, CpuRegisters::Access::Read);
+    assert(large_even.status == CpuRegisters::Translation::Success && large_even.physical_address == 0x201234u);
+    assert(large_odd.status == CpuRegisters::Translation::Success && large_odd.physical_address == 0x241234u);
+    tlb_validation.write(10, 0x00800077u); // Both G bits allow any ASID
+    assert(tlb_validation.translate(0x00801234u, CpuRegisters::Access::Read).status == CpuRegisters::Translation::Success);
+
     // CP0 setup and TLB translation: VA 0x00400000 -> PA 0x00003000.
     cpu.reset();
     cpu.set_reg(1, 0x00400000u); // EntryHi
