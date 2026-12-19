@@ -16,8 +16,10 @@ std::uint64_t sign_extend32(std::uint32_t value) noexcept {
 
 struct Product128 { std::uint64_t high; std::uint64_t low; };
 Product128 multiply_unsigned64(std::uint64_t a, std::uint64_t b) noexcept {
-    const auto a0 = static_cast<std::uint32_t>(a), a1 = a >> 32;
-    const auto b0 = static_cast<std::uint32_t>(b), b1 = b >> 32;
+    const auto a0 = static_cast<std::uint32_t>(a);
+    const auto a1 = a >> 32;
+    const auto b0 = static_cast<std::uint32_t>(b);
+    const auto b1 = b >> 32;
     const auto p0 = static_cast<std::uint64_t>(a0) * b0;
     const auto p1 = a1 * b0;
     const auto p2 = static_cast<std::uint64_t>(a0) * b1;
