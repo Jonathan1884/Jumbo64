@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 using namespace jumbo64::emulation;
@@ -51,6 +52,17 @@ int main() {
     assert(cpu.pc() == virtual_code_base + 9u * 4u);
     assert(cpu.step());
     assert(cpu.reg(8) == 42);
+
+    // ADDI traps on signed 32-bit overflow.
+    cpu.reset();
+    bus.write32(code_base, 0x3C017FFFu);     // LUI  r1, 0x7FFF
+    bus.write32(code_base + 4, 0x3421FFFFu); // ORI  r1, r1, 0xFFFF
+    bus.write32(code_base + 8, 0x20220001u); // ADDI r2, r1, 1
+    cpu.set_pc(virtual_code_base);
+    assert(cpu.step());
+    assert(cpu.step());
+    assert(!cpu.step());
+    assert(cpu.exception() == Cpu::Exception::ArithmeticOverflow);
 
     // Misaligned halfword accesses must stop with an address-error exception.
     cpu.reset();
