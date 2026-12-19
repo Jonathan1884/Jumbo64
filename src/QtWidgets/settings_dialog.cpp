@@ -39,16 +39,55 @@
 #include <QScreen>
 #include <QTimer>
 #include <QOperatingSystemVersion>
+#include <QStringList>
 #include <algorithm>
 
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
 #include <Xinput.h>
+#include <dxgi.h>
 #endif
 
 namespace jumbo64::ui {
 namespace {
+
+QStringList graphics_adapter_names() {
+    QStringList names{QStringLiteral("Auto detect")};
+#ifdef Q_OS_WIN
+    IDXGIFactory1* factory = nullptr;
+    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+        for (UINT i = 0;; ++i) {
+            IDXGIAdapter1* adapter = nullptr;
+            if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;
+            if (!adapter) continue;
+            DXGI_ADAPTER_DESC1 desc{};
+            if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+                const QString name = QString::fromWCharArray(desc.Description);
+                if (!name.isEmpty() && !names.contains(name)) names.push_back(name);
+            }
+            adapter->Release();
+        }
+        factory->Release();
+    }
+#else
+    for (auto* screen : QGuiApplication::screens())
+        if (screen && !names.contains(screen->name())) names.push_back(screen->name());
+#endif
+    return names;
+}
+
+QStringList xinput_devices() {
+    QStringList names;
+#ifdef Q_OS_WIN
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        XINPUT_STATE state{};
+        if (XInputGetState(i, &state) == ERROR_SUCCESS)
+            names.push_back(QStringLiteral("XInput Controller %1").arg(i + 1));
+    }
+#endif
+    return names;
+}
 
 QWidget* page_with_layout(QVBoxLayout*& layout) {
     auto* page = new QWidget;
@@ -140,11 +179,13 @@ void add_note(QVBoxLayout* layout, const QString& text) {
 
 class MappingEditor final : public QLineEdit {
 public:
-    explicit MappingEditor(QWidget* parent = nullptr) : QLineEdit(parent) {
+    explicit MappingEditor(QWidget* parent = nullptr) : QLineEdit(parent), pollTimer_(new QTimer(this)) {
         setPlaceholderText(tr("Click to bind; right-click for expression editor"));
         setReadOnly(true);
         setFocusPolicy(Qt::StrongFocus);
         setCursor(Qt::PointingHandCursor);
+        pollTimer_->setInterval(16);
+        QObject::connect(pollTimer_, &QTimer::timeout, this, [this] { poll_gamepads(); });
     }
 protected:
     void mousePressEvent(QMouseEvent* event) override {
@@ -158,6 +199,7 @@ protected:
             setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #d89b25; }"));
             setText(tr("Press a key or move an axis / trigger..."));
             setFocus();
+            pollTimer_->start();
             event->accept();
             return;
         }
@@ -167,6 +209,7 @@ protected:
         if (!listening_) { QLineEdit::keyPressEvent(event); return; }
         if (event->key() == Qt::Key_Escape) {
             listening_ = false;
+            pollTimer_->stop();
             setStyleSheet({});
             setText({});
             return;
@@ -174,10 +217,52 @@ protected:
         const QString key = QKeySequence(event->key()).toString();
         if (!key.isEmpty()) setText(QStringLiteral("Keyboard: ") + key);
         listening_ = false;
+        pollTimer_->stop();
         setStyleSheet({});
     }
 private:
     bool listening_{false};
+    QTimer* pollTimer_{};
+
+    void accept_capture(const QString& value) {
+        if (value.isEmpty()) return;
+        setText(value);
+        listening_ = false;
+        pollTimer_->stop();
+        setStyleSheet({});
+    }
+
+    void poll_gamepads() {
+#ifdef Q_OS_WIN
+        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+            XINPUT_STATE state{};
+            if (XInputGetState(i, &state) != ERROR_SUCCESS) continue;
+            const auto& g = state.Gamepad;
+            const WORD b = g.wButtons;
+            QString value;
+            const auto button = [&](WORD flag, const char* name) {
+                if (b & flag) value = QStringLiteral("XInput %1: %2").arg(i + 1).arg(QString::fromLatin1(name));
+            };
+            button(XINPUT_GAMEPAD_A, "A"); button(XINPUT_GAMEPAD_B, "B");
+            button(XINPUT_GAMEPAD_X, "X"); button(XINPUT_GAMEPAD_Y, "Y");
+            button(XINPUT_GAMEPAD_START, "Start"); button(XINPUT_GAMEPAD_BACK, "Back");
+            button(XINPUT_GAMEPAD_LEFT_SHOULDER, "LB"); button(XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB");
+            button(XINPUT_GAMEPAD_DPAD_UP, "D-pad Up"); button(XINPUT_GAMEPAD_DPAD_DOWN, "D-pad Down");
+            button(XINPUT_GAMEPAD_DPAD_LEFT, "D-pad Left"); button(XINPUT_GAMEPAD_DPAD_RIGHT, "D-pad Right");
+            const double lx = g.sThumbLX / 32767.0;
+            const double ly = g.sThumbLY / 32767.0;
+            const double rx = g.sThumbRX / 32767.0;
+            const double ry = g.sThumbRY / 32767.0;
+            if (value.isEmpty() && std::abs(lx) > 0.85) value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1).arg(lx > 0 ? "X+" : "X-");
+            if (value.isEmpty() && std::abs(ly) > 0.85) value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1).arg(ly > 0 ? "Y+" : "Y-");
+            if (value.isEmpty() && std::abs(rx) > 0.85) value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1).arg(rx > 0 ? "X+" : "X-");
+            if (value.isEmpty() && std::abs(ry) > 0.85) value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1).arg(ry > 0 ? "Y+" : "Y-");
+            if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Left Trigger").arg(i + 1);
+            if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Right Trigger").arg(i + 1);
+            if (!value.isEmpty()) { accept_capture(value); return; }
+        }
+#endif
+    }
     void open_expression_editor() {
         QDialog dialog(this);
         dialog.setWindowTitle(tr("Input expression"));
@@ -249,7 +334,8 @@ QWidget* controller_page(int port, QWidget* parent = nullptr) {
     root->addWidget(enabled);
     auto* deviceRow = new QFormLayout;
     auto* device = combo(QStringLiteral("controller/%1/device").arg(port),
-        {"Auto detect", "Keyboard + Mouse", "XInput", "DirectInput", "SDL Game Controller"},
+        QStringList({"Auto detect", "Keyboard + Mouse"} + xinput_devices() +
+                    QStringList({"DirectInput (not available)", "SDL Game Controller (not available)"})),
         "Auto detect", page);
     deviceRow->addRow(QObject::tr("Device"), device);
     root->addLayout(deviceRow);
@@ -368,7 +454,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
          "4× Native", "5× Native", "6× Native", "7× Native", "8× Native"}, "1× Native", graphicsGeneral));
     graphicsForm->addRow(tr("Frontend renderer"), combo("graphics/renderer",
         {"Auto", "Null", "OpenGL", "GLSL", "Vulkan", "Direct3D 11", "Metal"}, "Auto", graphicsGeneral));
-    auto* adapters = combo("graphics/adapter", {"Auto detect"}, "Auto detect", graphicsGeneral);
+    auto* adapters = combo("graphics/adapter", graphics_adapter_names(), "Auto detect", graphicsGeneral);
     graphicsForm->addRow(tr("Graphics adapter"), adapters);
     graphicsForm->addRow(tr("Aspect ratio"), combo("graphics/aspect",
         {"Auto / Game default", "4:3", "16:9", "16:10", "21:9", "Stretch"}, "Auto / Game default", graphicsGeneral));
