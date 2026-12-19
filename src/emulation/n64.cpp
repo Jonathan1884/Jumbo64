@@ -25,6 +25,7 @@ void N64::configure_memory_map() {
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
     memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
     memory_map_.map_device(0x04040000u, SignalProcessor::RegisterSize, sp_, SignalProcessor::RegisterOffset);
+    memory_map_.map_device(0x04080000u, SignalProcessor::PcRegisterSize, sp_, SignalProcessor::PcRegisterOffset);
     if (disk_drive_) {
         memory_map_.map_device(DiskDriveExpansionBase,
                                static_cast<std::uint32_t>(disk_drive_->expansion_ram_size()),
