@@ -16,6 +16,8 @@ public:
     static constexpr std::uint32_t MemorySize = 0x2000;
     static constexpr std::uint32_t RegisterOffset = 0x2000;
     static constexpr std::uint32_t RegisterSize = 0x20;
+    static constexpr std::uint32_t PcRegisterOffset = 0x2020;
+    static constexpr std::uint32_t PcRegisterSize = 0x04;
 
     using InterruptCallback = std::function<void(bool)>;
 
