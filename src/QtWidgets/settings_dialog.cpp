@@ -444,17 +444,44 @@ private:
         source->addItems({tr("Keyboard"), tr("Mouse"), tr("Gamepad 1"), tr("Gamepad 2"),
                           tr("Gamepad 3"), tr("Gamepad 4")});
         root->addWidget(source);
-        auto* list = new QListWidget(&dialog);
+        auto* list = new QTreeWidget(&dialog);
+        list->setColumnCount(2);
+        list->setHeaderLabels({tr("Available input"), tr("Live value")});
+        list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         const QStringList choices{
             "A", "B", "X", "Y", "Start", "Z", "L", "R", "D-pad Up", "D-pad Down",
             "D-pad Left", "D-pad Right", "Left Stick X-", "Left Stick X+", "Left Stick Y-",
             "Left Stick Y+", "Right Stick X-", "Right Stick X+", "Right Stick Y-",
             "Right Stick Y+", "Left Trigger", "Right Trigger", "Mouse Left", "Mouse Right",
-            "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
+            "Mouse Middle", "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
             "Keyboard: S", "Keyboard: D", "Keyboard: Up", "Keyboard: Down",
             "Keyboard: Left", "Keyboard: Right"
         };
-        list->addItems(choices);
+        for (const auto& choice : choices) {
+            auto* item = new QTreeWidgetItem(list, {choice, QString()});
+            const QString kind = choice.startsWith(QStringLiteral("Keyboard:")) ? QStringLiteral("keyboard") :
+                                 choice.startsWith(QStringLiteral("Mouse")) ? QStringLiteral("mouse") :
+                                 QStringLiteral("gamepad");
+            item->setData(0, Qt::UserRole, kind);
+            auto* level = new QProgressBar(list);
+            level->setRange(0, 100);
+            level->setValue(0);
+            level->setFormat(QStringLiteral("0.00"));
+            level->setMaximumWidth(120);
+            list->setItemWidget(item, 1, level);
+        }
+        const auto filter_inputs = [=](const QString& selected) {
+            const QString kind = selected == tr("Keyboard") ? QStringLiteral("keyboard") :
+                                 selected == tr("Mouse") ? QStringLiteral("mouse") :
+                                 QStringLiteral("gamepad");
+            for (int i = 0; i < list->topLevelItemCount(); ++i) {
+                auto* item = list->topLevelItem(i);
+                item->setHidden(item->data(0, Qt::UserRole).toString() != kind);
+            }
+        };
+        QObject::connect(source, &QComboBox::currentTextChanged, &dialog, filter_inputs);
+        filter_inputs(source->currentText());
         root->addWidget(list, 1);
         auto* expression = new QLineEdit(text(), &dialog);
         expression->setPlaceholderText(tr("A OR B AND ..."));
@@ -471,7 +498,7 @@ private:
         QObject::connect(insertInput, &QPushButton::clicked, &dialog, [=] {
             if (!list->currentItem()) return;
             if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
-            expression->insert(list->currentItem()->text());
+            expression->insert(list->currentItem()->text(0));
         });
         QObject::connect(insertOperator, &QPushButton::clicked, &dialog, [=] {
             if (!expression->text().isEmpty()) expression->insert(QStringLiteral(" "));
