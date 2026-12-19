@@ -371,7 +371,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         default: valid = false; break;
         }
         if (!valid) { raise(Exception::ReservedInstruction); break; }
-        if (rt >= 8u && rt <= 14u) { if (halted_) break; else break; }
+        if (rt >= 8u && rt <= 14u) break; // Trap-immediate encodings are not branches.
         if (take) {
             if (link) { set_reg(31, instruction_pc + 8u); call_stack_.on_call(instruction_pc, instruction_pc + 8u, instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4)); }
             next_pc_ = instruction_pc + 4u + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm) * 4); next_is_delay_slot_ = true;

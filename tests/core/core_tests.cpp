@@ -198,6 +198,23 @@ int main() {
     CHECK(cpu.exception() == Cpu::Exception::Trap);
     CHECK((cpu.cp0().cause() & (1ull << 31)) == 0);
 
+    // JAL/JR update the live debugger call stack without changing CPU control flow.
+    cpu.reset();
+    const std::uint32_t call_program[] = {
+        0x0C000404u, // JAL 0x80001010
+        0x00000000u, // Delay slot
+        0x00000000u, // Fall-through (not executed)
+        0x00000000u, // Padding
+        0x03E00008u, // JR r31
+        0x00000000u  // Return delay slot
+    };
+    for (std::size_t i = 0; i < std::size(call_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), call_program[i]);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step() && cpu.call_stack().depth() == 1u);
+    CHECK(cpu.step() && cpu.call_stack().depth() == 1u);
+    CHECK(cpu.step() && cpu.call_stack().depth() == 0u);
+
     // Debugger utilities and code-cache bookkeeping are independently testable.
     CHECK(CpuDisassembler::disassemble(0x24010005u) == "ADDIU r1, r0, 5");
     CpuCallStack call_stack;
