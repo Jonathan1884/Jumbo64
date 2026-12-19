@@ -317,77 +317,70 @@ void Cpu::execute(std::uint32_t instruction, std::uint32_t instruction_pc) {
         const auto aligned = effective & ~7u;
         const auto shift_bytes = effective & 7u;
         const auto memory = bus_.read64(physical_address(aligned));
-        const auto keep_bits = shift_bytes * 8u;
-        const auto mask = keep_bits == 0 ? 0ull : ((1ull << keep_bits) - 1ull);
-        set_reg(rt, (reg(rt) & mask) | (memory << keep_bits));
+        const auto shift_bits = shift_bytes * 8u;
+        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
+        set_reg(rt, (reg(rt) & preserve) | (memory >> shift_bits));
         break;
     }
     case 0x1B: { // LDR: merge right, big-endian
         const auto aligned = effective & ~7u;
         const auto shift_bytes = effective & 7u;
-        const auto memory = bus_.read64(physical_address(aligned));
-        const auto bits = (7u - shift_bytes) * 8u;
-        const auto mask = bits == 0 ? 0ull : (~0ull << bits);
-        set_reg(rt, (reg(rt) & ~mask) | (memory >> bits));
+        const auto shift_bits = (7u - shift_bytes) * 8u;
+        const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
+        set_reg(rt, (reg(rt) & preserve) | (bus_.read64(physical_address(aligned)) << shift_bits));
         break;
     }
-    case 0x22: { // LWL
+    case 0x22: { // LWL, big-endian
         const auto aligned = effective & ~3u;
         const auto memory = bus_.read32(physical_address(aligned));
-        const auto shift_bytes = effective & 3u;
-        const auto bits = (3u - shift_bytes) * 8u;
-        const auto mask = bits == 0 ? 0u : (~0u << bits);
-        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & ~mask) | (memory << bits)));
+        const auto shift_bits = (effective & 3u) * 8u;
+        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
+        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) | (memory >> shift_bits)));
         break;
     }
-    case 0x26: { // LWR
+    case 0x26: { // LWR, big-endian
         const auto aligned = effective & ~3u;
-        const auto memory = bus_.read32(physical_address(aligned));
-        const auto shift_bytes = effective & 3u;
-        const auto bits = shift_bytes * 8u;
-        const auto mask = bits == 0 ? 0u : ((1u << bits) - 1u);
-        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & mask) | (memory >> bits)));
+        const auto shift_bits = (3u - (effective & 3u)) * 8u;
+        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) |
+                                  (bus_.read32(physical_address(aligned)) << shift_bits)));
         break;
     }
     case 0x28: store(effective, 1, rhs); break;
     case 0x29: store(effective, 2, rhs); break;
     case 0x2B: store(effective, 4, rhs); break;
-    case 0x2A: { // SWL
+    case 0x2A: { // SWL, big-endian
         const auto aligned = effective & ~3u;
-        const auto shift_bytes = effective & 3u;
-        const auto bits = (3u - shift_bytes) * 8u;
-        const auto mask = bits == 0 ? 0u : (~0u << bits);
+        const auto shift_bits = (effective & 3u) * 8u;
+        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
         const auto old = bus_.read32(physical_address(aligned));
-        const auto merged = (old & ~mask) | (static_cast<std::uint32_t>(rhs) >> bits);
+        const auto merged = (old & preserve) | (static_cast<std::uint32_t>(rhs) >> shift_bits);
         bus_.write32(physical_address(aligned), merged);
         break;
     }
-    case 0x2E: { // SWR
+    case 0x2E: { // SWR, big-endian
         const auto aligned = effective & ~3u;
-        const auto shift_bytes = effective & 3u;
-        const auto bits = shift_bytes * 8u;
-        const auto mask = bits == 0 ? 0u : ((1u << bits) - 1u);
+        const auto shift_bits = (3u - (effective & 3u)) * 8u;
+        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
         const auto old = bus_.read32(physical_address(aligned));
-        const auto merged = (old & mask) | (static_cast<std::uint32_t>(rhs) << bits);
+        const auto merged = (old & preserve) | (static_cast<std::uint32_t>(rhs) << shift_bits);
         bus_.write32(physical_address(aligned), merged);
         break;
     }
-    case 0x2C: { // SDL
+    case 0x2C: { // SDL, big-endian
         const auto aligned = effective & ~7u;
-        const auto shift_bytes = effective & 7u;
-        const auto bits = shift_bytes * 8u;
-        const auto mask = bits == 0 ? 0ull : (~0ull << bits);
+        const auto shift_bits = (effective & 7u) * 8u;
+        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
         const auto old = bus_.read64(physical_address(aligned));
-        bus_.write64(physical_address(aligned), (old & ~mask) | (rhs >> bits));
+        bus_.write64(physical_address(aligned), (old & preserve) | (rhs >> shift_bits));
         break;
     }
-    case 0x2D: { // SDR
+    case 0x2D: { // SDR, big-endian
         const auto aligned = effective & ~7u;
-        const auto shift_bytes = effective & 7u;
-        const auto bits = (7u - shift_bytes) * 8u;
-        const auto mask = bits == 0 ? 0ull : ((1ull << bits) - 1ull);
+        const auto shift_bits = (7u - (effective & 7u)) * 8u;
+        const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
         const auto old = bus_.read64(physical_address(aligned));
-        bus_.write64(physical_address(aligned), (old & mask) | (rhs << bits));
+        bus_.write64(physical_address(aligned), (old & preserve) | (rhs << shift_bits));
         break;
     }
     case 0x3F: store(effective, 8, rhs); break; // SD
