@@ -204,7 +204,6 @@ QStringList controller_device_names() {
         SDL_free(ids);
     }
 #endif
-    names.append(QStringLiteral("DirectInput (not yet implemented)"));
     return names;
 }
 
