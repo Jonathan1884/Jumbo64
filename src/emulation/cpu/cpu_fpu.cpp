@@ -6,17 +6,14 @@
 #include <cstdint>
 #include <limits>
 
+#pragma STDC FENV_ACCESS ON
+
 namespace jumbo64::emulation {
 namespace {
-constexpr std::uint32_t CauseMask = 0x0003F000u;
-constexpr std::uint32_t EnableMask = 0x00000F80u;
-constexpr std::uint32_t FlagMask = 0x0000007Cu;
-constexpr std::uint32_t CauseInvalid = 1u << 16;
-constexpr std::uint32_t CauseDivZero = 1u << 15;
-constexpr std::uint32_t CauseOverflow = 1u << 14;
-constexpr std::uint32_t CauseUnderflow = 1u << 13;
-constexpr std::uint32_t CauseInexact = 1u << 12;
-constexpr std::uint32_t EnableShift = 7;
+constexpr std::uint32_t FsBit = 1u << 25;
+constexpr std::uint32_t ConditionBit = 1u << 23;
+constexpr std::uint32_t Fcr31WritableMask = 0x0283FFFFu;
+
 int rounding_mode(std::uint32_t fcr) noexcept {
     switch (fcr & 3u) {
     case 1: return FE_TOWARDZERO;
@@ -25,128 +22,304 @@ int rounding_mode(std::uint32_t fcr) noexcept {
     default: return FE_TONEAREST;
     }
 }
+
+long double round_value(long double value, unsigned mode) noexcept {
+    switch (mode) {
+    case 1: return std::trunc(value);
+    case 2: return std::ceil(value);
+    case 3: return std::floor(value);
+    default: return std::nearbyint(value);
+    }
 }
 
-void CpuFpu::reset() noexcept { fpr_.fill(0); fcr31_ = 0; }
-std::uint64_t CpuFpu::read_fpr(std::uint8_t i) const noexcept { return i < 32 ? fpr_[i] : 0; }
-void CpuFpu::write_fpr(std::uint8_t i, std::uint64_t v) noexcept { if (i < 32) fpr_[i] = v; }
-std::uint32_t CpuFpu::read_single(std::uint8_t i, bool) const noexcept {
-    return static_cast<std::uint32_t>(fpr_[i & 31u]);
+bool to_signed_integer(long double value, unsigned width, unsigned mode,
+                       std::uint64_t& result) noexcept {
+    if (!std::isfinite(value)) return false;
+    const long double rounded = round_value(value, mode);
+    const long double minimum = width == 32
+        ? static_cast<long double>(std::numeric_limits<std::int32_t>::min())
+        : static_cast<long double>(std::numeric_limits<std::int64_t>::min());
+    const long double maximum = width == 32
+        ? static_cast<long double>(std::numeric_limits<std::int32_t>::max())
+        : static_cast<long double>(std::numeric_limits<std::int64_t>::max());
+    if (rounded < minimum || rounded > maximum) return false;
+    if (rounded != value) std::feraiseexcept(FE_INEXACT);
+    if (width == 32)
+        result = static_cast<std::uint32_t>(static_cast<std::int32_t>(rounded));
+    else
+        result = static_cast<std::uint64_t>(static_cast<std::int64_t>(rounded));
+    return true;
 }
-void CpuFpu::write_single(std::uint8_t i, bool, std::uint32_t v) noexcept {
-    auto& r = fpr_[i & 31u];
-    r = (r & 0xFFFFFFFF00000000ull) | v;
+
+bool is_subnormal(float value) noexcept {
+    return std::fpclassify(value) == FP_SUBNORMAL;
 }
-std::uint64_t CpuFpu::read_double(std::uint8_t i, bool fr) const noexcept {
-    i &= 31u;
-    if (fr) return fpr_[i];
-    i &= 30u;
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(fpr_[i])) << 32) |
-           static_cast<std::uint32_t>(fpr_[i + 1u]);
+bool is_subnormal(double value) noexcept {
+    return std::fpclassify(value) == FP_SUBNORMAL;
 }
-void CpuFpu::write_double(std::uint8_t i, bool fr, std::uint64_t v) noexcept {
-    i &= 31u;
-    if (fr) { fpr_[i] = v; return; }
-    i &= 30u;
-    fpr_[i] = (fpr_[i] & 0xFFFFFFFF00000000ull) | (v >> 32);
-    fpr_[i + 1u] = (fpr_[i + 1u] & 0xFFFFFFFF00000000ull) | static_cast<std::uint32_t>(v);
 }
-std::uint32_t CpuFpu::read_control(std::uint8_t i) const noexcept {
-    if (i == 0) return 0x00000511u; // VR4300 FPU implementation/revision.
-    if (i == 31) return fcr31_;
+
+void CpuFpu::reset() noexcept {
+    fpr_.fill(0);
+    fcr31_ = 0;
+}
+
+std::uint64_t CpuFpu::read_fpr(std::uint8_t index) const noexcept {
+    return index < 32 ? fpr_[index] : 0;
+}
+void CpuFpu::write_fpr(std::uint8_t index, std::uint64_t value) noexcept {
+    if (index < 32) fpr_[index] = value;
+}
+
+std::uint32_t CpuFpu::read_single(std::uint8_t index, bool) const noexcept {
+    return static_cast<std::uint32_t>(fpr_[index & 31u]);
+}
+void CpuFpu::write_single(std::uint8_t index, bool, std::uint32_t value) noexcept {
+    auto& reg = fpr_[index & 31u];
+    reg = (reg & 0xFFFFFFFF00000000ull) | value;
+}
+
+std::uint64_t CpuFpu::read_double(std::uint8_t index, bool fr) const noexcept {
+    index &= 31u;
+    if (fr) return fpr_[index];
+    index &= 30u;
+    // In FR=0, even FGRs hold the low word and odd FGRs the high word.
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(fpr_[index + 1u])) << 32) |
+           static_cast<std::uint32_t>(fpr_[index]);
+}
+void CpuFpu::write_double(std::uint8_t index, bool fr, std::uint64_t value) noexcept {
+    index &= 31u;
+    if (fr) {
+        fpr_[index] = value;
+        return;
+    }
+    index &= 30u;
+    fpr_[index] = (fpr_[index] & 0xFFFFFFFF00000000ull) | static_cast<std::uint32_t>(value);
+    fpr_[index + 1u] = (fpr_[index + 1u] & 0xFFFFFFFF00000000ull) |
+                       static_cast<std::uint32_t>(value >> 32);
+}
+
+std::uint32_t CpuFpu::read_control(std::uint8_t index) const noexcept {
+    if (index == 0) return 0x00000B00u; // VR4300 FPU implementation number 0x0B.
+    if (index == 31) return fcr31_;
     return 0;
 }
-void CpuFpu::write_control(std::uint8_t i, std::uint32_t v) noexcept {
-    if (i == 31) fcr31_ = v & 0x0183FFFFu;
-}
-bool CpuFpu::exception_enabled() const noexcept {
-    return (((fcr31_ & CauseMask) >> 5) & (fcr31_ & EnableMask)) != 0;
-}
-void CpuFpu::signal(std::uint32_t causes) noexcept {
-    fcr31_ = (fcr31_ & ~CauseMask) | (causes & CauseMask);
-    const auto enabled = (causes >> 5) & EnableMask;
-    if (enabled == 0) fcr31_ |= (causes >> 10) & FlagMask;
+void CpuFpu::write_control(std::uint8_t index, std::uint32_t value) noexcept {
+    if (index == 31) fcr31_ = value & Fcr31WritableMask;
 }
 
-bool CpuFpu::execute(std::uint32_t ins, bool fr) noexcept {
-    const auto fmt = static_cast<std::uint8_t>((ins >> 21) & 31u);
-    const auto ft = static_cast<std::uint8_t>((ins >> 16) & 31u);
-    const auto fs = static_cast<std::uint8_t>((ins >> 11) & 31u);
-    const auto fd = static_cast<std::uint8_t>((ins >> 6) & 31u);
-    const auto fn = static_cast<std::uint8_t>(ins & 63u);
+bool CpuFpu::signal(std::uint32_t causes) noexcept {
+    fcr31_ = (fcr31_ & ~CauseMask) | (causes & CauseMask);
+    const std::uint32_t ieee_causes = causes & 0x0001F000u;
+    const std::uint32_t enabled_causes = (ieee_causes >> 5) & (fcr31_ & EnableMask);
+    const bool trap = (causes & CauseUnimplemented) != 0 || enabled_causes != 0;
+    if (!trap)
+        fcr31_ |= (ieee_causes >> 10) & FlagMask;
+    return trap;
+}
+
+bool CpuFpu::unimplemented() noexcept {
+    return signal(CauseUnimplemented);
+}
+
+bool CpuFpu::exception_enabled() const noexcept {
+    const auto causes = fcr31_ & CauseMask;
+    return (causes & CauseUnimplemented) != 0 ||
+           (((causes & 0x0001F000u) >> 5) & (fcr31_ & EnableMask)) != 0;
+}
+
+bool CpuFpu::execute(std::uint32_t instruction, bool fr) noexcept {
+    const auto fmt = static_cast<std::uint8_t>((instruction >> 21) & 31u);
+    const auto ft = static_cast<std::uint8_t>((instruction >> 16) & 31u);
+    const auto fs = static_cast<std::uint8_t>((instruction >> 11) & 31u);
+    const auto fd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
+    const auto fn = static_cast<std::uint8_t>(instruction & 63u);
+
     const bool single = fmt == 16u;
     const bool dbl = fmt == 17u;
     const bool word = fmt == 20u;
     const bool longword = fmt == 21u;
-    if (word || longword || (!single && !dbl)) return false;
+    if (!single && !dbl && !word && !longword) return false;
+    if (!fr && dbl && ((fs | ft | fd) & 1u) != 0) return false;
+
+    // Every arithmetic/conversion/compare instruction replaces Cause, even
+    // when the current operation raises no exception. Flags remain sticky.
+    fcr31_ &= ~CauseMask;
+
     const auto a32 = std::bit_cast<float>(read_single(fs, fr));
     const auto b32 = std::bit_cast<float>(read_single(ft, fr));
     const auto a64 = std::bit_cast<double>(read_double(fs, fr));
     const auto b64 = std::bit_cast<double>(read_double(ft, fr));
-    std::uint32_t cause = 0;
-    if (fn >= 0x30u && (single || dbl)) {
-        const bool unordered = single ? (std::isnan(a32) || std::isnan(b32)) : (std::isnan(a64) || std::isnan(b64));
+    const long double input = single ? static_cast<long double>(a32)
+        : dbl ? static_cast<long double>(a64)
+        : word ? static_cast<long double>(std::bit_cast<std::int32_t>(read_single(fs, fr)))
+               : static_cast<long double>(std::bit_cast<std::int64_t>(read_double(fs, fr)));
+
+    const unsigned rm = fcr31_ & 3u;
+    const int previous_rounding = std::fegetround();
+    std::fesetround(rounding_mode(fcr31_));
+    std::feclearexcept(FE_ALL_EXCEPT);
+    std::uint32_t causes = 0;
+
+    // Compare instructions: funct bits are U/E/L/S = unordered/equal/less/signaling.
+    if ((single || dbl) && fn >= 0x30u) {
+        const bool unordered = single
+            ? (std::isnan(a32) || std::isnan(b32))
+            : (std::isnan(a64) || std::isnan(b64));
         const bool less = !unordered && (single ? a32 < b32 : a64 < b64);
         const bool equal = !unordered && (single ? a32 == b32 : a64 == b64);
-        const auto predicate = fn & 15u;
-        const bool invalid = unordered && ((predicate & 8u) != 0 || (predicate & 1u) != 0);
-        if (invalid) signal(CauseInvalid);
-        const bool result = ((predicate & 1u) && unordered) || ((predicate & 2u) && less) || ((predicate & 4u) && equal);
-        fcr31_ = (fcr31_ & ~(1u << 23)) | (result ? (1u << 23) : 0u);
+        const unsigned predicate = fn & 15u;
+        const bool signaling_compare = (predicate & 8u) != 0;
+        bool signaling_nan = false;
+        if (single) {
+            const auto x = read_single(fs, fr), y = read_single(ft, fr);
+            signaling_nan = (std::isnan(a32) && (x & 0x00400000u) == 0) ||
+                            (std::isnan(b32) && (y & 0x00400000u) == 0);
+        } else {
+            const auto x = read_double(fs, fr), y = read_double(ft, fr);
+            signaling_nan = (std::isnan(a64) && (x & 0x0008000000000000ull) == 0) ||
+                            (std::isnan(b64) && (y & 0x0008000000000000ull) == 0);
+        }
+        if (signaling_nan || (unordered && signaling_compare)) causes |= CauseInvalid;
+        const bool result = ((predicate & 1u) && unordered) ||
+                            ((predicate & 2u) && equal) ||
+                            ((predicate & 4u) && less);
+        const bool trap = signal(causes);
+        std::fesetround(previous_rounding);
+        if (!trap) fcr31_ = (fcr31_ & ~ConditionBit) | (result ? ConditionBit : 0u);
         return true;
     }
-    const int old_round = std::fegetround();
-    std::feclearexcept(FE_ALL_EXCEPT);
-    std::fesetround(rounding_mode(fcr31_));
-    if (single && fn == 0x21u) { write_double(fd, fr, std::bit_cast<std::uint64_t>(static_cast<double>(a32))); std::fesetround(old_round); return true; }
-    if (dbl && fn == 0x20u) { write_single(fd, fr, std::bit_cast<std::uint32_t>(static_cast<float>(a64))); std::fesetround(old_round); return true; }
-    if (single) {
-        float out = 0.0f;
-        switch (fn) {
-        case 0x00: out = a32 + b32; break;
-        case 0x01: out = a32 - b32; break;
-        case 0x02: out = a32 * b32; break;
-        case 0x03: out = a32 / b32; break;
-        case 0x04: out = std::sqrt(a32); break;
-        case 0x05: out = std::fabs(a32); break;
-        case 0x06: out = a32; break;
-        case 0x07: out = -a32; break;
-        case 0x08: out = std::nearbyint(a32); break;
-        case 0x09: out = std::trunc(a32); break;
-        case 0x0A: out = std::ceil(a32); break;
-        case 0x0B: out = std::floor(a32); break;
-        case 0x21: out = static_cast<float>(a64); break;
-        case 0x24: out = static_cast<float>(static_cast<std::int32_t>(a32)); break;
-        default: std::fesetround(old_round); return false;
+
+    std::uint64_t integer_result = 0;
+    bool writes_integer = false;
+    bool writes_single = false;
+    bool writes_double = false;
+    std::uint32_t single_result = 0;
+    std::uint64_t double_result = 0;
+    bool recognized = true;
+
+    if (single || dbl) {
+        if (fn >= 0x08u && fn <= 0x0Fu) {
+            const unsigned width = (fn <= 0x0Bu) ? 64u : 32u;
+            const unsigned mode = fn <= 0x0Bu ? fn - 0x08u : fn - 0x0Cu;
+            const long double value = single ? static_cast<long double>(a32) : static_cast<long double>(a64);
+            if (!to_signed_integer(value, width, mode, integer_result)) causes |= CauseInvalid;
+            else writes_integer = true;
+        } else if (fn == 0x24u || fn == 0x25u) {
+            const unsigned width = fn == 0x24u ? 32u : 64u;
+            if (!to_signed_integer(input, width, rm, integer_result)) causes |= CauseInvalid;
+            else writes_integer = true;
+        } else if (fn == 0x20u || fn == 0x21u) {
+            if (fn == 0x20u) {
+                const float value = static_cast<float>(input);
+                single_result = std::bit_cast<std::uint32_t>(value);
+                writes_single = true;
+            } else {
+                const double value = static_cast<double>(input);
+                double_result = std::bit_cast<std::uint64_t>(value);
+                writes_double = true;
+            }
+        } else if (fn == 0x00u || fn == 0x01u || fn == 0x02u || fn == 0x03u || fn == 0x04u ||
+                   fn == 0x05u || fn == 0x06u || fn == 0x07u) {
+            if (single) {
+                float value{};
+                switch (fn) {
+                case 0x00: value = a32 + b32; break;
+                case 0x01: value = a32 - b32; break;
+                case 0x02: value = a32 * b32; break;
+                case 0x03: value = a32 / b32; break;
+                case 0x04: value = std::sqrt(a32); break;
+                case 0x05: single_result = read_single(fs, fr) & 0x7FFFFFFFu; writes_single = true; break;
+                case 0x06: single_result = read_single(fs, fr); writes_single = true; break;
+                case 0x07: single_result = read_single(fs, fr) ^ 0x80000000u; writes_single = true; break;
+                }
+                if (fn <= 0x04u) { single_result = std::bit_cast<std::uint32_t>(value); writes_single = true; }
+            } else {
+                double value{};
+                switch (fn) {
+                case 0x00: value = a64 + b64; break;
+                case 0x01: value = a64 - b64; break;
+                case 0x02: value = a64 * b64; break;
+                case 0x03: value = a64 / b64; break;
+                case 0x04: value = std::sqrt(a64); break;
+                case 0x05: double_result = read_double(fs, fr) & 0x7FFFFFFFFFFFFFFFull; writes_double = true; break;
+                case 0x06: double_result = read_double(fs, fr); writes_double = true; break;
+                case 0x07: double_result = read_double(fs, fr) ^ 0x8000000000000000ull; writes_double = true; break;
+                }
+                if (fn <= 0x04u) { double_result = std::bit_cast<std::uint64_t>(value); writes_double = true; }
+            }
+        } else {
+            recognized = false;
         }
-        if (std::isnan(out) && !std::isnan(a32) && fn == 0x04) cause |= CauseInvalid;
-        write_single(fd, fr, std::bit_cast<std::uint32_t>(out));
     } else {
-        double out = 0.0;
-        switch (fn) {
-        case 0x00: out = a64 + b64; break;
-        case 0x01: out = a64 - b64; break;
-        case 0x02: out = a64 * b64; break;
-        case 0x03: out = a64 / b64; break;
-        case 0x04: out = std::sqrt(a64); break;
-        case 0x05: out = std::fabs(a64); break;
-        case 0x06: out = a64; break;
-        case 0x07: out = -a64; break;
-        case 0x20: out = static_cast<double>(a32); break;
-        case 0x24: out = static_cast<double>(static_cast<std::int32_t>(a64)); break;
-        default: std::fesetround(old_round); return false;
+        // CVT.S.W/L and CVT.D.W/L. Other operations with integer fmt are reserved.
+        if (fn == 0x20u) {
+            const float value = static_cast<float>(input);
+            single_result = std::bit_cast<std::uint32_t>(value);
+            writes_single = true;
+        } else if (fn == 0x21u) {
+            const double value = static_cast<double>(input);
+            double_result = std::bit_cast<std::uint64_t>(value);
+            writes_double = true;
+        } else {
+            recognized = false;
         }
-        if (std::isnan(out) && !std::isnan(a64) && fn == 0x04) cause |= CauseInvalid;
-        write_double(fd, fr, std::bit_cast<std::uint64_t>(out));
     }
+
+    if (!recognized) {
+        std::fesetround(previous_rounding);
+        return unimplemented();
+    }
+
     const int fp_status = std::fetestexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW | FE_INEXACT);
-    if (fp_status & FE_INVALID) cause |= CauseInvalid;
-    if (fp_status & FE_DIVBYZERO) cause |= CauseDivZero;
-    if (fp_status & FE_OVERFLOW) cause |= CauseOverflow;
-    if (fp_status & FE_UNDERFLOW) cause |= CauseUnderflow;
-    if (fp_status & FE_INEXACT) cause |= CauseInexact;
-    std::fesetround(old_round);
-    if (cause) signal(cause);
+    if (fp_status & FE_INVALID) causes |= CauseInvalid;
+    if (fp_status & FE_DIVBYZERO) causes |= CauseDivZero;
+    if (fp_status & FE_OVERFLOW) causes |= CauseOverflow;
+    if (fp_status & FE_UNDERFLOW) causes |= CauseUnderflow;
+    if (fp_status & FE_INEXACT) causes |= CauseInexact;
+
+    // VR4300 FS flushes denormalized results when underflow/inexact trapping
+    // is not requested. Otherwise the denormal result is an unimplemented op.
+    if (writes_single && is_subnormal(std::bit_cast<float>(single_result))) {
+        const bool fs = (fcr31_ & FsBit) != 0;
+        const bool enabled_u = (fcr31_ & (1u << 8)) != 0;
+        const bool enabled_i = (fcr31_ & (1u << 7)) != 0;
+        if (!fs || enabled_u || enabled_i) causes |= CauseUnimplemented;
+        else {
+            const bool negative = (single_result >> 31) != 0;
+            const bool min_normal = (!negative && rm == 2u) || (negative && rm == 3u);
+            single_result = (negative ? 0x80000000u : 0u) | (min_normal ? 0x00800000u : 0u);
+            causes |= CauseUnderflow | CauseInexact;
+        }
+    }
+    if (writes_double && is_subnormal(std::bit_cast<double>(double_result))) {
+        const bool fs = (fcr31_ & FsBit) != 0;
+        const bool enabled_u = (fcr31_ & (1u << 8)) != 0;
+        const bool enabled_i = (fcr31_ & (1u << 7)) != 0;
+        if (!fs || enabled_u || enabled_i) causes |= CauseUnimplemented;
+        else {
+            const bool negative = (double_result >> 63) != 0;
+            const bool min_normal = (!negative && rm == 2u) || (negative && rm == 3u);
+            double_result = (negative ? 0x8000000000000000ull : 0ull) |
+                            (min_normal ? 0x0010000000000000ull : 0ull);
+            causes |= CauseUnderflow | CauseInexact;
+        }
+    }
+
+    const bool trap = signal(causes);
+    std::fesetround(previous_rounding);
+    if (trap) return true; // Destination register is not modified on an enabled exception.
+    if (writes_integer) {
+        if ((fn == 0x24u || fn == 0x25u) && (single || dbl))
+            write_double(fd, fr, integer_result);
+        else
+            write_double(fd, fr, integer_result);
+    } else if (writes_single) {
+        write_single(fd, fr, single_result);
+    } else if (writes_double) {
+        write_double(fd, fr, double_result);
+    }
     return true;
 }
+
 } // namespace jumbo64::emulation
