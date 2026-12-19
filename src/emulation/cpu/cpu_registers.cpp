@@ -49,7 +49,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
         cp0_[9] = static_cast<std::uint32_t>(value);
         break;
     case 10: // EntryHi
-        cp0_[10] = value;
+        cp0_[10] = (value & 0xFFFFFFFFFFFFE000ull) | (value & 0xFFull);
         break;
     case 11: // Compare also clears timer interrupt pending
         cp0_[11] = static_cast<std::uint32_t>(value);
@@ -64,7 +64,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 14: cp0_[14] = value; break;
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
     case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 7ull); break;
-    case 4: cp0_[4] = value; break;
+    case 4: cp0_[4] = (cp0_[4] & 0x007FFFF0ull) | (value & ~0x007FFFF0ull); break;
     case 7: cp0_[7] = value; break;
     default: cp0_[index] = value; break;
     }
