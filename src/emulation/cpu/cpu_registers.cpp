@@ -72,7 +72,13 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     }
 }
 
-void CpuRegisters::set_mi_interrupt_pending(bool pending) noexcept {\n    constexpr std::uint64_t MiInterruptPending = 1ull << 10; // Cause.IP2\n    if (pending) cp0_[13] |= MiInterruptPending;\n    else cp0_[13] &= ~MiInterruptPending;\n}\n\nvoid CpuRegisters::set_lladdr(std::uint32_t physical_address) noexcept {
+void CpuRegisters::set_mi_interrupt_pending(bool pending) noexcept {
+    constexpr std::uint64_t MiInterruptPending = 1ull << 10; // Cause.IP2
+    if (pending) cp0_[13] |= MiInterruptPending;
+    else cp0_[13] &= ~MiInterruptPending;
+}
+
+void CpuRegisters::set_lladdr(std::uint32_t physical_address) noexcept {
     cp0_[17] = physical_address & ~0xFu;
 }
 
