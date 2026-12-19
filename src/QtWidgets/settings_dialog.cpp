@@ -665,7 +665,10 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* postPage = new QWidget(graphicsTabs);
     auto* postLayout = new QHBoxLayout(postPage);
     auto* effects = new QListWidget(postPage);
+    effects->setObjectName(QStringLiteral("graphics/post_effects"));
     effects->setMinimumWidth(210);
+    QSettings postSettings;
+    const QString savedEffect = postSettings.value(QStringLiteral("settings/graphics/post_effects"), QStringLiteral("RGB → BRG")).toString();
     effects->addItems({"RGB → BRG", "RGB → BGR", "Sepia", "Grayscale", "Invert", "HDR", "Bloom",
                        "Scanlines", "CRT curvature", "Color temperature", "Posterize", "Color levels",
                        "Channel isolation: Red", "Channel isolation: Green", "Channel isolation: Blue",
@@ -682,8 +685,11 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* strength = percent_slider("graphics/post_strength", 0, 200, 100, tr("Effect strength"), postPage);
     previewColumn->addWidget(new QLabel(tr("Effect strength")));
     previewColumn->addWidget(strength);
-    postLayout->addWidget(effects);
+    const auto matches = effects->findItems(savedEffect, Qt::MatchExactly);
+    if (!matches.isEmpty()) effects->setCurrentItem(matches.first());
+    else effects->setCurrentRow(0);
     postLayout->addLayout(previewColumn, 1);
+    postLayout->addWidget(effects);
     graphicsTabs->addTab(postPage, tr("Post-processing"));
     add_note(layout, tr("Post-processing choices are stored, but shader execution is not connected to a renderer yet."));
     layout->addWidget(graphicsTabs, 1);
@@ -839,6 +845,9 @@ void SettingsDialog::save_settings() {
     for (auto* widget : findChildren<QLineEdit*>())
         if (!widget->objectName().isEmpty())
             settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->text());
+    for (auto* widget : findChildren<QListWidget*>())
+        if (!widget->objectName().isEmpty() && widget->currentItem())
+            settings.setValue(QStringLiteral("settings/") + widget->objectName(), widget->currentItem()->text());
     settings.sync();
 }
 
