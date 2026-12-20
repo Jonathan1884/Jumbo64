@@ -13,16 +13,16 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <memory>
+#include <memory>\n#include <limits>
 
 namespace jumbo64::ui {
 namespace {
-constexpr unsigned SDL_INIT_GAMEPAD_VALUE = 0x00002000u;
+constexpr unsigned SDL_INIT_AUDIO_VALUE = 0x00000010u;\nconstexpr unsigned SDL_INIT_GAMEPAD_VALUE = 0x00002000u;
 constexpr unsigned SDL_EVENT_GAMEPAD_ADDED_VALUE = 0x653u;
 constexpr unsigned SDL_EVENT_GAMEPAD_REMOVED_VALUE = 0x654u;
 using SDL_JoystickID = int;
 using SDL_Gamepad = void;
-using SDL_bool = int;
+using SDL_bool = bool;
 using SDL_EventFilter = SDL_bool (*)(void*, void*);
 
 enum SDL_GamepadButton : int {
@@ -159,7 +159,7 @@ QHash<QString,double> SdlGamepads::levels() {
         SDL_Gamepad* p=it.value();
         const auto pressed=[&](int b,const char* name){ if(d_->button(p,b)) setMax(QString::fromLatin1(name),1.0); };
         pressed(BUTTON_SOUTH,"A"); pressed(BUTTON_EAST,"B"); pressed(BUTTON_WEST,"X"); pressed(BUTTON_NORTH,"Y");
-        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Z"); pressed(BUTTON_GUIDE,"Guide");
+        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Z"); pressed(BUTTON_GUIDE,"Guide");\n        pressed(BUTTON_MISC1,"Misc 1"); pressed(BUTTON_MISC2,"Misc 2");\n        pressed(BUTTON_RIGHT_PADDLE1,"Right Paddle 1"); pressed(BUTTON_LEFT_PADDLE1,"Left Paddle 1");\n        pressed(BUTTON_RIGHT_PADDLE2,"Right Paddle 2"); pressed(BUTTON_LEFT_PADDLE2,"Left Paddle 2");\n        pressed(BUTTON_TOUCHPAD,"Touchpad");
         pressed(BUTTON_LEFT_SHOULDER,"LB"); pressed(BUTTON_RIGHT_SHOULDER,"RB");
         pressed(BUTTON_LEFT_STICK,"L3"); pressed(BUTTON_RIGHT_STICK,"R3");
         pressed(BUTTON_DPAD_UP,"D-pad Up"); pressed(BUTTON_DPAD_DOWN,"D-pad Down");
@@ -185,6 +185,69 @@ QString SdlGamepads::firstActiveInput(double threshold) {
     for(const auto& key:priority) if(values.value(key)>threshold) return key;
     for(auto it=values.cbegin();it!=values.cend();++it) if(it.value()>threshold) return it.key();
     return {};
+}
+
+// SDL3 audio stream API. SDL_AudioSpec is the stable SDL3 three-field format descriptor.
+struct SdlAudioOutput::Impl {
+    struct AudioSpec { unsigned short format; int channels; int freq; };
+    using AudioStream = void;
+    using OpenStream = AudioStream* (*)(unsigned, const AudioSpec*, void*, void*);
+    using ResumeStream = bool (*)(AudioStream*);
+    using PutData = bool (*)(AudioStream*, const void*, int);
+    using DestroyStream = void (*)(AudioStream*);
+    using GetQueued = int (*)(AudioStream*);
+    using FlushStream = bool (*)(AudioStream*);
+    using InitFn = bool (*)(unsigned);
+    using QuitFn = void (*)(unsigned);
+    using GetErrorFn = const char* (*)();
+    QLibrary library{appLibraryPath(QStringLiteral("SDL3.dll"))};
+    OpenStream openStream{}; ResumeStream resume{}; PutData put{}; DestroyStream destroy{};
+    GetQueued queued{}; FlushStream flush{}; InitFn init{}; QuitFn quit{}; GetErrorFn getError{};
+    AudioStream* stream{}; QString error; bool initialized{};
+    template<class T> bool resolve(T& p,const char* n) {
+        p=reinterpret_cast<T>(library.resolve(n));
+        if(!p){error=QStringLiteral("SDL3.dll is missing required audio symbol: ")+QString::fromLatin1(n);return false;}
+        return true;
+    }
+    bool load() {
+        if(!library.load()){error=library.errorString();return false;}
+        return resolve(init,"SDL_InitSubSystem")&&resolve(quit,"SDL_QuitSubSystem")&&
+            resolve(openStream,"SDL_OpenAudioDeviceStream")&&resolve(resume,"SDL_ResumeAudioStreamDevice")&&
+            resolve(put,"SDL_PutAudioStreamData")&&resolve(destroy,"SDL_DestroyAudioStream")&&
+            resolve(queued,"SDL_GetAudioStreamQueued")&&resolve(flush,"SDL_FlushAudioStream")&&
+            resolve(getError,"SDL_GetError");
+    }
+    void close() noexcept {
+        if(stream){destroy(stream);stream=nullptr;}
+        if(initialized){quit(SDL_INIT_AUDIO_VALUE);initialized=false;}
+        if(library.isLoaded())library.unload();
+    }
+    ~Impl(){close();}
+};
+
+SdlAudioOutput& SdlAudioOutput::instance(){static SdlAudioOutput value;return value;}
+SdlAudioOutput::SdlAudioOutput():d_(std::make_unique<Impl>()){}
+SdlAudioOutput::~SdlAudioOutput()=default;
+bool SdlAudioOutput::start(int rate,int channels){
+    stop();
+    if(channels!=1&&channels!=2){d_->error="SDL3 audio supports mono or stereo PCM";return false;}
+    if(!d_->load())return false;
+    if(!d_->init(SDL_INIT_AUDIO_VALUE)){const char* e=d_->getError();d_->error=QString::fromUtf8(e?e:"SDL audio initialization failed");return false;}
+    d_->initialized=true;
+    Impl::AudioSpec spec{0x8010u,channels,rate}; // SDL_AUDIO_S16, native little-endian on supported Windows builds.
+    d_->stream=d_->openStream(0xFFFFFFFFu,&spec,nullptr,nullptr);
+    if(!d_->stream){const char* e=d_->getError();d_->error=QString::fromUtf8(e?e:"SDL_OpenAudioDeviceStream failed");d_->close();return false;}
+    if(!d_->resume(d_->stream)){const char* e=d_->getError();d_->error=QString::fromUtf8(e?e:"SDL_ResumeAudioStreamDevice failed");d_->close();return false;}
+    return true;
+}
+void SdlAudioOutput::stop() noexcept{if(d_)d_->close();}
+bool SdlAudioOutput::isOpen()const noexcept{return d_&&d_->stream;}
+QString SdlAudioOutput::errorString()const{return d_->error;}
+bool SdlAudioOutput::submit(const QVector<short>& pcm){
+    if(!isOpen()||pcm.isEmpty())return false;
+    const qsizetype bytes=pcm.size()*static_cast<qsizetype>(sizeof(short));
+    if(bytes>std::numeric_limits<int>::max())return false;
+    return d_->put(d_->stream,pcm.constData(),static_cast<int>(bytes));
 }
 
 // OpenAL 1.1 ABI declarations; all entry points are resolved from OpenAL Soft.
