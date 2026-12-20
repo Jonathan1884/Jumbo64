@@ -760,7 +760,7 @@ QWidget* controller_page(int port, QWidget* parent = nullptr) {
     art->setMinimumWidth(230);
     auto* right = new QVBoxLayout;
     right->addWidget(mapping_block(port, QObject::tr("Face buttons"), {"A", "B", "C-Up", "C-Down", "C-Left", "C-Right"}, page));
-    right->addWidget(mapping_block(port, QObject::tr("Shoulders and triggers"), {"Z", "L shoulder", "R shoulder"}, page));
+    right->addWidget(mapping_block(port, QObject::tr("Shoulders and triggers"), {"Z trigger", "L shoulder", "R shoulder"}, page));
     diagramRow->addLayout(left, 1);
     diagramRow->addWidget(art, 0, Qt::AlignCenter);
     diagramRow->addLayout(right, 1);
