@@ -146,6 +146,11 @@ public:
             const QString direction = joystick_direction(x, y);
             if (!direction.isEmpty()) result[QStringLiteral("Left Stick ") + direction] =
                 std::max(result.value(QStringLiteral("Left Stick ") + direction), std::min(1.0, std::sqrt(x*x + y*y)));
+            const double rx = state.lRx / 32767.0;
+            const double ry = -state.lRy / 32767.0;
+            const QString rightDirection = joystick_direction(rx, ry);
+            if (!rightDirection.isEmpty()) result[QStringLiteral("Right Stick ") + rightDirection] =
+                std::max(result.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
             const DWORD pov = state.rgdwPOV[0];
             if (pov != 0xFFFFFFFFu) {
                 const int angle = static_cast<int>(pov / 100u);
@@ -166,19 +171,21 @@ public:
             if (FAILED(entry.device->GetDeviceState(sizeof(state), &state))) continue;
             for (DWORD button = 0; button < 128; ++button) {
                 if (state.rgbButtons[button] & 0x80)
-                    return QStringLiteral("DirectInput: %1 Button %2").arg(entry.name).arg(button + 1);
+                    return QStringLiteral("Button %1").arg(button + 1);
             }
             const DWORD pov = state.rgdwPOV[0];
             if (pov != 0xFFFFFFFFu) {
                 const int angle = static_cast<int>(pov / 100u);
-                if (angle >= 315 || angle < 45) return QStringLiteral("DirectInput: %1 D-pad Up").arg(entry.name);
-                if (angle >= 45 && angle < 135) return QStringLiteral("DirectInput: %1 D-pad Right").arg(entry.name);
-                if (angle >= 135 && angle < 225) return QStringLiteral("DirectInput: %1 D-pad Down").arg(entry.name);
-                if (angle >= 225 && angle < 315) return QStringLiteral("DirectInput: %1 D-pad Left").arg(entry.name);
+                if (angle >= 315 || angle < 45) return QStringLiteral("D-pad Up");
+                if (angle >= 45 && angle < 135) return QStringLiteral("D-pad Right");
+                if (angle >= 135 && angle < 225) return QStringLiteral("D-pad Down");
+                if (angle >= 225 && angle < 315) return QStringLiteral("D-pad Left");
             }
             const QString direction = joystick_direction(state.lX / 32767.0, -state.lY / 32767.0);
-            if (!direction.isEmpty()) return QStringLiteral("DirectInput: %1 Left Stick %2").arg(entry.name).arg(direction);
-            if (state.rglSlider[0] > 29490) return QStringLiteral("DirectInput: %1 Left Trigger").arg(entry.name);
+            if (!direction.isEmpty()) return QStringLiteral("Left Stick ") + direction;
+            const QString rightDirection = joystick_direction(state.lRx / 32767.0, -state.lRy / 32767.0);
+            if (!rightDirection.isEmpty()) return QStringLiteral("Right Stick ") + rightDirection;
+            if (state.rglSlider[0] > 29490) return QStringLiteral("Left Trigger");
         }
         return {};
     }
@@ -361,11 +368,6 @@ public:
     }
 protected:
     void mousePressEvent(QMouseEvent* event) override {
-        if (event->button() == Qt::RightButton) {
-            open_expression_editor();
-            event->accept();
-            return;
-        }
         if (listening_) {
             QString buttonName;
             switch (event->button()) {
@@ -377,6 +379,11 @@ protected:
             default: break;
             }
             if (!buttonName.isEmpty()) accept_capture(buttonName);
+            event->accept();
+            return;
+        }
+        if (event->button() == Qt::RightButton) {
+            open_expression_editor();
             event->accept();
             return;
         }
@@ -427,7 +434,7 @@ private:
             const WORD b = g.wButtons;
             QString value;
             const auto button = [&](WORD flag, const char* name) {
-                if (b & flag) value = QStringLiteral("XInput %1: %2").arg(i + 1).arg(QString::fromLatin1(name));
+                if (b & flag) value = QString::fromLatin1(name);
             };
             button(XINPUT_GAMEPAD_A, "A"); button(XINPUT_GAMEPAD_B, "B");
             button(XINPUT_GAMEPAD_X, "X"); button(XINPUT_GAMEPAD_Y, "Y");
@@ -442,11 +449,11 @@ private:
             const QString leftDirection = joystick_direction(lx, ly);
             const QString rightDirection = joystick_direction(rx, ry);
             if (value.isEmpty() && !leftDirection.isEmpty())
-                value = QStringLiteral("XInput %1: Left Stick %2").arg(i + 1).arg(leftDirection);
+                value = QStringLiteral("Left Stick ") + leftDirection;
             if (value.isEmpty() && !rightDirection.isEmpty())
-                value = QStringLiteral("XInput %1: Right Stick %2").arg(i + 1).arg(rightDirection);
-            if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Left Trigger").arg(i + 1);
-            if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("XInput %1: Right Trigger").arg(i + 1);
+                value = QStringLiteral("Right Stick ") + rightDirection;
+            if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("Left Trigger");
+            if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("Right Trigger");
             if (!value.isEmpty()) { accept_capture(value); return; }
         }
         const QString directInputValue = DirectInputManager::instance().poll();
@@ -463,7 +470,7 @@ private:
                 QString value;
                 const auto button = [&](SDL_GamepadButton id, const char* label) {
                     if (SDL_GetGamepadButton(pad, id))
-                        value = QStringLiteral("SDL: %1").arg(QString::fromLatin1(label));
+                        value = QString::fromLatin1(label);
                 };
                 button(SDL_GAMEPAD_BUTTON_SOUTH, "A");
                 button(SDL_GAMEPAD_BUTTON_EAST, "B");
@@ -486,11 +493,11 @@ private:
                 const QString leftDirection = joystick_direction(lx, ly);
                 const QString rightDirection = joystick_direction(rx, ry);
                 if (value.isEmpty() && !leftDirection.isEmpty())
-                    value = QStringLiteral("SDL: Left Stick %1").arg(leftDirection);
+                    value = QStringLiteral("Left Stick ") + leftDirection;
                 if (value.isEmpty() && !rightDirection.isEmpty())
-                    value = QStringLiteral("SDL: Right Stick %1").arg(rightDirection);
-                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Left Trigger");
-                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.90) value = QStringLiteral("SDL: Right Trigger");
+                    value = QStringLiteral("Right Stick ") + rightDirection;
+                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.90) value = QStringLiteral("Left Trigger");
+                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.90) value = QStringLiteral("Right Trigger");
                 SDL_CloseGamepad(pad);
                 if (!value.isEmpty()) {
                     SDL_free(ids);
