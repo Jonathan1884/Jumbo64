@@ -82,29 +82,31 @@ if(JUMBO64_BUILD_APP)
         src/QtWidgets/main_window.cpp
         src/QtWidgets/settings_dialog.hpp
         src/QtWidgets/settings_dialog.cpp
+        src/QtWidgets/runtime_api.hpp
+        src/QtWidgets/runtime_api.cpp
         src/QtWidgets/about_dialog.hpp
         src/QtWidgets/about_dialog.cpp
     )
     target_include_directories(Jumbo64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/QtWidgets")
     target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
-    find_package(SDL3 QUIET CONFIG)
-    if(TARGET SDL3::SDL3)
-        target_link_libraries(Jumbo64 PRIVATE SDL3::SDL3)
-        target_compile_definitions(Jumbo64 PRIVATE JUMBO64_HAS_SDL3=1)
-        if(WIN32)
-            get_target_property(JUMBO64_SDL3_TYPE SDL3::SDL3 TYPE)
-            if(JUMBO64_SDL3_TYPE STREQUAL "SHARED_LIBRARY")
+    # SDL3 and OpenAL Soft are loaded at runtime from the repository's
+    # bundled syslib directory; no SDK headers or import libraries are needed.
+    if(WIN32)
+        target_link_libraries(Jumbo64 PRIVATE dxgi)
+        foreach(JUMBO64_RUNTIME_DLL SDL3.dll soft_oal.dll)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/data/syslib/${JUMBO64_RUNTIME_DLL}")
                 add_custom_command(TARGET Jumbo64 POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:Jumbo64>/syslib"
                     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                        "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:Jumbo64>"
-                    COMMENT "Copying SDL3 gamepad runtime"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/data/syslib/${JUMBO64_RUNTIME_DLL}"
+                        "$<TARGET_FILE_DIR:Jumbo64>/syslib/${JUMBO64_RUNTIME_DLL}"
+                    COMMENT "Deploying ${JUMBO64_RUNTIME_DLL}"
                     VERBATIM
                 )
+            else()
+                message(WARNING "Bundled runtime DLL not found: src/data/syslib/${JUMBO64_RUNTIME_DLL}")
             endif()
-        endif()
-    endif()
-    if(WIN32)
-        target_link_libraries(Jumbo64 PRIVATE xinput9_1_0 dxgi dinput8 dxguid)
+        endforeach()
     endif()
     target_compile_definitions(Jumbo64 PRIVATE
         JUMBO64_VERSION="0.1.10"
