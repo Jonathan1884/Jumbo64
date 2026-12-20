@@ -26,6 +26,8 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QByteArray>
+#include <QDate>
+#include <QImageReader>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -45,6 +47,8 @@
 #include <exception>
 #include <vector>
 #include <utility>
+#include <algorithm>
+#include <array>
 
 namespace jumbo64::ui {
 namespace {
@@ -92,6 +96,70 @@ QString size_string(qint64 bytes) {
 
 QIcon system_icon(QStyle::StandardPixmap icon) {
     return QApplication::style()->standardIcon(icon);
+}
+
+QIcon daily_open_icon() {
+    struct Candidate { QString path; quint64 weight; };
+    static const QHash<QString, int> loosePricesUsd{
+        {QStringLiteral("smb"), 40}, {QStringLiteral("mak"), 47},
+        {QStringLiteral("bak"), 35}, {QStringLiteral("pos"), 30},
+        {QStringLiteral("drm"), 30}, {QStringLiteral("mag"), 37},
+        {QStringLiteral("mp2"), 45}, {QStringLiteral("mp3"), 50},
+        {QStringLiteral("pam"), 82}, {QStringLiteral("meg"), 90},
+        {QStringLiteral("str"), 410}
+    };
+
+    QStringList searchPaths{
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("data/openicon")),
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../src/data/openicon"))
+    };
+#ifdef JUMBO64_OPENICON_SOURCE_DIR
+    searchPaths.prepend(QString::fromUtf8(JUMBO64_OPENICON_SOURCE_DIR));
+#endif
+
+    QDir iconDirectory;
+    for (const QString& path : searchPaths) {
+        QDir candidate(path);
+        if (candidate.exists()) { iconDirectory = candidate; break; }
+    }
+    if (!iconDirectory.exists())
+        return QIcon(QStringLiteral(":/images/64.png"));
+
+    const QStringList files = iconDirectory.entryList(
+        {QStringLiteral("*.png"), QStringLiteral("*.PNG")}, QDir::Files, QDir::Name);
+    QVector<Candidate> candidates;
+    quint64 totalWeight = 0;
+    for (const QString& file : files) {
+        const QString path = iconDirectory.filePath(file);
+        QImageReader reader(path);
+        if (reader.size() != QSize(256, 256))
+            continue;
+        const QString code = QFileInfo(file).completeBaseName().toLower();
+        const int price = loosePricesUsd.value(code, 50);
+        // Inverse cartridge value: a $30 common cart gets about 13.7x
+        // the weight of a $410 rarity cart.
+        const quint64 weight = std::max<quint64>(1, 1000000ULL / static_cast<quint64>(price));
+        candidates.push_back({path, weight});
+        totalWeight += weight;
+    }
+    if (candidates.isEmpty() || totalWeight == 0)
+        return QIcon(QStringLiteral(":/images/64.png"));
+
+    // SplitMix64 gives a specified, platform-independent sequence.
+    // YYYYMMDD UTC is the shared daily seed; no per-machine state is stored.
+    const quint64 seed = QDate::currentDate().toString(QStringLiteral("yyyyMMdd")).toULongLong();
+    quint64 state = seed + 0x9E3779B97F4A7C15ULL;
+    quint64 random = state;
+    random = (random ^ (random >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    random = (random ^ (random >> 27)) * 0x94D049BB133111EBULL;
+    random ^= random >> 31;
+    quint64 roll = random % totalWeight;
+    for (const Candidate& candidate : candidates) {
+        if (roll < candidate.weight)
+            return QIcon(candidate.path);
+        roll -= candidate.weight;
+    }
+    return QIcon(candidates.constLast().path);
 }
 
 
@@ -451,9 +519,9 @@ void MainWindow::build_tool_bar() {
     toolbar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     toolbar->setIconSize(QSize(26, 26));
 
-    auto* open = toolbar->addAction(system_icon(QStyle::SP_DialogOpenButton), tr("Open"));
+    auto* open = toolbar->addAction(daily_open_icon(), tr("Open"));
     connect(open, &QAction::triggered, this, &MainWindow::open_game_file);
-    auto* refresh = toolbar->addAction(system_icon(QStyle::SP_BrowserReload), tr("Refresh"));
+    auto* refresh = toolbar->addAction(QIcon(QStringLiteral(":/images/rest.png")), tr("Refresh"));
     connect(refresh, &QAction::triggered, this, &MainWindow::refresh_game_list);
     toolbar->addSeparator();
 
@@ -463,11 +531,11 @@ void MainWindow::build_tool_bar() {
     toolbar->addAction(screenshot_action_);
     toolbar->addSeparator();
 
-    auto* configuration = toolbar->addAction(system_icon(QStyle::SP_FileDialogDetailedView), tr("Config"));
+    auto* configuration = toolbar->addAction(QIcon(QStringLiteral(":/images/n64c.png")), tr("Config"));
     connect(configuration, &QAction::triggered, this, [this] { show_settings_dialog(tr("Configuration")); });
-    auto* graphics = toolbar->addAction(system_icon(QStyle::SP_ComputerIcon), tr("Graphics"));
+    auto* graphics = toolbar->addAction(QIcon(QStringLiteral(":/images/nrcp.png")), tr("Graphics"));
     connect(graphics, &QAction::triggered, this, [this] { show_settings_dialog(tr("Video Settings")); });
-    auto* controllers = toolbar->addAction(system_icon(QStyle::SP_DesktopIcon), tr("Controllers"));
+    auto* controllers = toolbar->addAction(QIcon(QStringLiteral(":/images/cont.png")), tr("Controllers"));
     connect(controllers, &QAction::triggered, this, [this] { show_settings_dialog(tr("Controller Settings")); });
 }
 
