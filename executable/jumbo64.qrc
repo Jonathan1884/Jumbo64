@@ -8,5 +8,9 @@
     <file alias="j64.png">../src/data/image/j64.png</file>
     <file alias="controller.png">../src/data/image/controller.png</file>
     <file alias="postprocessing.png">../src/data/image/postprocessing.png</file>
+    <file alias="n64c.png">../src/data/image/n64c.png</file>
+    <file alias="nrcp.png">../src/data/image/nrcp.png</file>
+    <file alias="rest.png">../src/data/image/rest.png</file>
+    <file alias="cont.png">../src/data/image/cont.png</file>
   </qresource>
 </RCC>
