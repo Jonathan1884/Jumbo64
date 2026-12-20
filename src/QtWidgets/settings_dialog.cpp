@@ -586,6 +586,12 @@ private:
         levelTimer->setInterval(16);
         QObject::connect(levelTimer, &QTimer::timeout, &dialog, [=] {
             QHash<QString, double> levels;
+            const Qt::MouseButtons mouseButtons = QGuiApplication::mouseButtons();
+            levels["Mouse Left"] = (mouseButtons & Qt::LeftButton) ? 1.0 : 0.0;
+            levels["Mouse Right"] = (mouseButtons & Qt::RightButton) ? 1.0 : 0.0;
+            levels["Mouse Middle"] = (mouseButtons & Qt::MiddleButton) ? 1.0 : 0.0;
+            levels["Mouse Back"] = (mouseButtons & Qt::BackButton) ? 1.0 : 0.0;
+            levels["Mouse Forward"] = (mouseButtons & Qt::ForwardButton) ? 1.0 : 0.0;
 #ifdef Q_OS_WIN
             for (DWORD padIndex = 0; padIndex < XUSER_MAX_COUNT; ++padIndex) {
                 XINPUT_STATE state{};
@@ -647,6 +653,7 @@ private:
                     setButton("X", SDL_GAMEPAD_BUTTON_WEST);
                     setButton("Y", SDL_GAMEPAD_BUTTON_NORTH);
                     setButton("Start", SDL_GAMEPAD_BUTTON_START);
+                    setButton("Z", SDL_GAMEPAD_BUTTON_BACK);
                     setButton("L", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
                     setButton("R", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
                     setButton("D-pad Up", SDL_GAMEPAD_BUTTON_DPAD_UP);
