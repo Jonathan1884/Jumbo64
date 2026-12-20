@@ -26,6 +26,8 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QByteArray>
+#include <QHash>
+#include <QVector>
 #include <QDate>
 #include <QImageReader>
 #include <QDialog>
@@ -147,7 +149,7 @@ QIcon daily_open_icon() {
 
     // SplitMix64 gives a specified, platform-independent sequence.
     // YYYYMMDD UTC is the shared daily seed; no per-machine state is stored.
-    const quint64 seed = QDate::currentDate().toString(QStringLiteral("yyyyMMdd")).toULongLong();
+    const quint64 seed = QDateTime::currentDateTimeUtc().date().toString(QStringLiteral("yyyyMMdd")).toULongLong();
     quint64 state = seed + 0x9E3779B97F4A7C15ULL;
     quint64 random = state;
     random = (random ^ (random >> 30)) * 0xBF58476D1CE4E5B9ULL;
