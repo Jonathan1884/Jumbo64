@@ -22,7 +22,7 @@ constexpr unsigned SDL_INIT_AUDIO_VALUE = 0x00000010u;
 constexpr unsigned SDL_INIT_GAMEPAD_VALUE = 0x00002000u;
 constexpr unsigned SDL_EVENT_GAMEPAD_ADDED_VALUE = 0x653u;
 constexpr unsigned SDL_EVENT_GAMEPAD_REMOVED_VALUE = 0x654u;
-using SDL_JoystickID = int;
+using SDL_JoystickID = unsigned int;
 using SDL_Gamepad = void;
 using SDL_bool = bool;
 using SDL_EventFilter = SDL_bool (*)(void*, void*);
@@ -33,7 +33,7 @@ enum SDL_GamepadButton : int {
     BUTTON_LEFT_SHOULDER, BUTTON_RIGHT_SHOULDER, BUTTON_DPAD_UP,
     BUTTON_DPAD_DOWN, BUTTON_DPAD_LEFT, BUTTON_DPAD_RIGHT,
     BUTTON_MISC1, BUTTON_RIGHT_PADDLE1, BUTTON_LEFT_PADDLE1,
-    BUTTON_RIGHT_PADDLE2, BUTTON_LEFT_PADDLE2, BUTTON_TOUCHPAD, BUTTON_MISC2
+    BUTTON_RIGHT_PADDLE2, BUTTON_LEFT_PADDLE2, BUTTON_TOUCHPAD, BUTTON_MISC2, BUTTON_MISC3, BUTTON_MISC4, BUTTON_MISC5, BUTTON_MISC6
 };
 enum SDL_GamepadAxis : int { AXIS_LEFTX=0, AXIS_LEFTY, AXIS_RIGHTX, AXIS_RIGHTY, AXIS_LEFT_TRIGGER, AXIS_RIGHT_TRIGGER };
 
@@ -165,7 +165,7 @@ QHash<QString,double> SdlGamepads::levels() {
         pressed(BUTTON_MISC1,"Misc 1"); pressed(BUTTON_MISC2,"Misc 2");
         pressed(BUTTON_RIGHT_PADDLE1,"Right Paddle 1"); pressed(BUTTON_LEFT_PADDLE1,"Left Paddle 1");
         pressed(BUTTON_RIGHT_PADDLE2,"Right Paddle 2"); pressed(BUTTON_LEFT_PADDLE2,"Left Paddle 2");
-        pressed(BUTTON_TOUCHPAD,"Touchpad");
+        pressed(BUTTON_TOUCHPAD,"Touchpad"); pressed(BUTTON_MISC3,"Misc 3"); pressed(BUTTON_MISC4,"Misc 4");\n        pressed(BUTTON_MISC5,"Misc 5"); pressed(BUTTON_MISC6,"Misc 6");
         pressed(BUTTON_LEFT_SHOULDER,"LB"); pressed(BUTTON_RIGHT_SHOULDER,"RB");
         pressed(BUTTON_LEFT_STICK,"L3"); pressed(BUTTON_RIGHT_STICK,"R3");
         pressed(BUTTON_DPAD_UP,"D-pad Up"); pressed(BUTTON_DPAD_DOWN,"D-pad Down");
