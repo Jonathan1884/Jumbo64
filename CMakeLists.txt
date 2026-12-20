@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Jumbo64 VERSION 0.1.10 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
+project(Jumbo64 VERSION 0.1.20 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -89,6 +89,20 @@ if(JUMBO64_BUILD_APP)
     )
     target_include_directories(Jumbo64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/QtWidgets")
     target_link_libraries(Jumbo64 PRIVATE jumbo64_core Qt6::Widgets)
+
+    # Keep the daily-roll icon collection as real files so newly added PNGs
+    # are discovered without maintaining a Qt resource manifest.
+    add_custom_command(TARGET Jumbo64 POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:Jumbo64>/data/openicon"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/data/openicon"
+            "$<TARGET_FILE_DIR:Jumbo64>/data/openicon"
+        COMMENT "Deploying daily Open button icon collection"
+        VERBATIM
+    )
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/data/openicon/"
+        DESTINATION data/openicon
+        FILES_MATCHING PATTERN "*.png")
     # SDL3 and OpenAL Soft are loaded at runtime from the repository's
     # bundled syslib directory; no SDK headers or import libraries are needed.
     if(WIN32)
@@ -109,7 +123,8 @@ if(JUMBO64_BUILD_APP)
         endforeach()
     endif()
     target_compile_definitions(Jumbo64 PRIVATE
-        JUMBO64_VERSION="0.1.10"
+        JUMBO64_VERSION="0.1.20"
+        JUMBO64_OPENICON_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/data/openicon"
     )
 
     if(JUMBO64_PORTABLE_MODE)
