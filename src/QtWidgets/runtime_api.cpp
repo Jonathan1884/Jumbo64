@@ -13,11 +13,13 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <memory>\n#include <limits>
+#include <memory>
+#include <limits>
 
 namespace jumbo64::ui {
 namespace {
-constexpr unsigned SDL_INIT_AUDIO_VALUE = 0x00000010u;\nconstexpr unsigned SDL_INIT_GAMEPAD_VALUE = 0x00002000u;
+constexpr unsigned SDL_INIT_AUDIO_VALUE = 0x00000010u;
+constexpr unsigned SDL_INIT_GAMEPAD_VALUE = 0x00002000u;
 constexpr unsigned SDL_EVENT_GAMEPAD_ADDED_VALUE = 0x653u;
 constexpr unsigned SDL_EVENT_GAMEPAD_REMOVED_VALUE = 0x654u;
 using SDL_JoystickID = int;
@@ -159,7 +161,11 @@ QHash<QString,double> SdlGamepads::levels() {
         SDL_Gamepad* p=it.value();
         const auto pressed=[&](int b,const char* name){ if(d_->button(p,b)) setMax(QString::fromLatin1(name),1.0); };
         pressed(BUTTON_SOUTH,"A"); pressed(BUTTON_EAST,"B"); pressed(BUTTON_WEST,"X"); pressed(BUTTON_NORTH,"Y");
-        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Z"); pressed(BUTTON_GUIDE,"Guide");\n        pressed(BUTTON_MISC1,"Misc 1"); pressed(BUTTON_MISC2,"Misc 2");\n        pressed(BUTTON_RIGHT_PADDLE1,"Right Paddle 1"); pressed(BUTTON_LEFT_PADDLE1,"Left Paddle 1");\n        pressed(BUTTON_RIGHT_PADDLE2,"Right Paddle 2"); pressed(BUTTON_LEFT_PADDLE2,"Left Paddle 2");\n        pressed(BUTTON_TOUCHPAD,"Touchpad");
+        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Z"); pressed(BUTTON_GUIDE,"Guide");
+        pressed(BUTTON_MISC1,"Misc 1"); pressed(BUTTON_MISC2,"Misc 2");
+        pressed(BUTTON_RIGHT_PADDLE1,"Right Paddle 1"); pressed(BUTTON_LEFT_PADDLE1,"Left Paddle 1");
+        pressed(BUTTON_RIGHT_PADDLE2,"Right Paddle 2"); pressed(BUTTON_LEFT_PADDLE2,"Left Paddle 2");
+        pressed(BUTTON_TOUCHPAD,"Touchpad");
         pressed(BUTTON_LEFT_SHOULDER,"LB"); pressed(BUTTON_RIGHT_SHOULDER,"RB");
         pressed(BUTTON_LEFT_STICK,"L3"); pressed(BUTTON_RIGHT_STICK,"R3");
         pressed(BUTTON_DPAD_UP,"D-pad Up"); pressed(BUTTON_DPAD_DOWN,"D-pad Down");
