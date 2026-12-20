@@ -52,6 +52,9 @@
 #include <windows.h>
 #include <Xinput.h>
 #include <dxgi.h>
+#ifndef DIRECTINPUT_VERSION
+#define DIRECTINPUT_VERSION 0x0800
+#endif
 #include <dinput.h>
 #endif
 
@@ -707,7 +710,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* emulation = new QTreeWidgetItem(navigation_, {tr("Emulation")});
     auto* graphics = new QTreeWidgetItem(navigation_, {tr("Graphics")});
     auto* controllers = new QTreeWidgetItem(navigation_, {tr("Controllers")});
-    auto* interface = new QTreeWidgetItem(navigation_, {tr("Interface")});
+    auto* interfaceItem = new QTreeWidgetItem(navigation_, {tr("Interface")});
     auto* audio = new QTreeWidgetItem(navigation_, {tr("Audio")});
     auto* paths = new QTreeWidgetItem(navigation_, {tr("Paths")});
     navigation_->expandAll();
@@ -846,13 +849,13 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
 
     auto* interfacePage = page_with_layout(layout);
     auto* interfaceForm = new QFormLayout;
-    interfaceForm->addRow(tr("Theme"), combo("interface/theme", {"System", "Dark", "Light", "Classic"}, "System", interfacePage));
-    interfaceForm->addRow(tr("Button style"), combo("interface/style", {"System", "Modern", "Flat", "Classic"}, "System", interfacePage));
-    interfaceForm->addRow(tr("Language"), combo("interface/language",
+    interfaceForm->addRow(tr("Theme"), combo("interfaceItem/theme", {"System", "Dark", "Light", "Classic"}, "System", interfacePage));
+    interfaceForm->addRow(tr("Button style"), combo("interfaceItem/style", {"System", "Modern", "Flat", "Classic"}, "System", interfacePage));
+    interfaceForm->addRow(tr("Language"), combo("interfaceItem/language",
         {"System", "English", "French", "German", "Spanish", "Japanese", "Chinese"}, "System", interfacePage));
     layout->addLayout(interfaceForm);
     layout->addStretch();
-    add_page("Interface", tr("Interface"), interfacePage, interface);
+    add_page("Interface", tr("Interface"), interfacePage, interfaceItem);
 
     auto* audioPage = page_with_layout(layout);
     auto* audioForm = new QFormLayout;
