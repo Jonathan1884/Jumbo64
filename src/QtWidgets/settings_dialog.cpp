@@ -1,4 +1,5 @@
 #include "settings_dialog.hpp"
+#include "runtime_api.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -50,17 +51,9 @@
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
-#include <Xinput.h>
 #include <dxgi.h>
-#ifndef DIRECTINPUT_VERSION
-#define DIRECTINPUT_VERSION 0x0800
-#endif
-#include <dinput.h>
 #endif
 
-#ifdef JUMBO64_HAS_SDL3
-#include <SDL3/SDL.h>
-#endif
 
 namespace jumbo64::ui {
 namespace {
@@ -103,161 +96,9 @@ QString joystick_direction(double x, double y) {
     return QString::fromLatin1(directions[sector]);
 }
 
-QStringList xinput_devices() {
-    QStringList names;
-#ifdef Q_OS_WIN
-    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
-        XINPUT_STATE state{};
-        if (XInputGetState(i, &state) == ERROR_SUCCESS)
-            names.push_back(QStringLiteral("XInput Controller %1").arg(i + 1));
-    }
-#endif
-    return names;
-}
-
-#ifdef Q_OS_WIN
-class DirectInputManager {
-public:
-    static DirectInputManager& instance() {
-        static DirectInputManager value;
-        return value;
-    }
-    QStringList names() const {
-        QStringList result;
-        for (const auto& device : devices_) result.push_back(device.name);
-        return result;
-    }
-    QHash<QString, double> levels() {
-        QHash<QString, double> result;
-        for (const auto& entry : devices_) {
-            if (FAILED(entry.device->Poll())) entry.device->Acquire();
-            DIJOYSTATE2 state{};
-            if (FAILED(entry.device->GetDeviceState(sizeof(state), &state))) continue;
-            for (DWORD button = 0; button < 128; ++button)
-                result[QStringLiteral("Button %1").arg(button + 1)] =
-                    std::max(result.value(QStringLiteral("Button %1").arg(button + 1)),
-                             (state.rgbButtons[button] & 0x80) ? 1.0 : 0.0);
-            const double x = state.lX / 32767.0;
-            const double y = -state.lY / 32767.0;
-            result["Left Stick X+"] = std::max(result.value("Left Stick X+"), std::max(0.0, x));
-            result["Left Stick X-"] = std::max(result.value("Left Stick X-"), std::max(0.0, -x));
-            result["Left Stick Y-"] = std::max(result.value("Left Stick Y-"), std::max(0.0, y));
-            result["Left Stick Y+"] = std::max(result.value("Left Stick Y+"), std::max(0.0, -y));
-            const QString direction = joystick_direction(x, y);
-            if (!direction.isEmpty()) result[QStringLiteral("Left Stick ") + direction] =
-                std::max(result.value(QStringLiteral("Left Stick ") + direction), std::min(1.0, std::sqrt(x*x + y*y)));
-            const double rx = state.lRx / 32767.0;
-            const double ry = -state.lRy / 32767.0;
-            const QString rightDirection = joystick_direction(rx, ry);
-            if (!rightDirection.isEmpty()) result[QStringLiteral("Right Stick ") + rightDirection] =
-                std::max(result.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
-            const DWORD pov = state.rgdwPOV[0];
-            if (pov != 0xFFFFFFFFu) {
-                const int angle = static_cast<int>(pov / 100u);
-                if (angle >= 315 || angle < 45) result["D-pad Up"] = 1.0;
-                if (angle >= 45 && angle < 135) result["D-pad Right"] = 1.0;
-                if (angle >= 135 && angle < 225) result["D-pad Down"] = 1.0;
-                if (angle >= 225 && angle < 315) result["D-pad Left"] = 1.0;
-            }
-            result["Left Trigger"] = std::max(result.value("Left Trigger"),
-                std::max({0.0, state.rglSlider[0] / 32767.0, state.lZ / 32767.0}));
-        }
-        return result;
-    }
-    QString poll() {
-        for (const auto& entry : devices_) {
-            if (FAILED(entry.device->Poll())) entry.device->Acquire();
-            DIJOYSTATE2 state{};
-            if (FAILED(entry.device->GetDeviceState(sizeof(state), &state))) continue;
-            for (DWORD button = 0; button < 128; ++button) {
-                if (state.rgbButtons[button] & 0x80)
-                    return QStringLiteral("Button %1").arg(button + 1);
-            }
-            const DWORD pov = state.rgdwPOV[0];
-            if (pov != 0xFFFFFFFFu) {
-                const int angle = static_cast<int>(pov / 100u);
-                if (angle >= 315 || angle < 45) return QStringLiteral("D-pad Up");
-                if (angle >= 45 && angle < 135) return QStringLiteral("D-pad Right");
-                if (angle >= 135 && angle < 225) return QStringLiteral("D-pad Down");
-                if (angle >= 225 && angle < 315) return QStringLiteral("D-pad Left");
-            }
-            const QString direction = joystick_direction(state.lX / 32767.0, -state.lY / 32767.0);
-            if (!direction.isEmpty()) return QStringLiteral("Left Stick ") + direction;
-            const QString rightDirection = joystick_direction(state.lRx / 32767.0, -state.lRy / 32767.0);
-            if (!rightDirection.isEmpty()) return QStringLiteral("Right Stick ") + rightDirection;
-            if (state.rglSlider[0] > 29490) return QStringLiteral("Left Trigger");
-        }
-        return {};
-    }
-private:
-    struct Entry { IDirectInputDevice8W* device{}; QString name; };
-    IDirectInput8W* input_{};
-    std::vector<Entry> devices_;
-
-    static BOOL CALLBACK enumerate_device(const DIDEVICEINSTANCEW* instance, VOID* context) {
-        auto* self = static_cast<DirectInputManager*>(context);
-        IDirectInputDevice8W* device = nullptr;
-        if (FAILED(self->input_->CreateDevice(instance->guidInstance, &device, nullptr)))
-            return DIENUM_CONTINUE;
-        if (FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
-            FAILED(device->SetCooperativeLevel(GetDesktopWindow(), DISCL_BACKGROUND | DISCL_NONEXCLUSIVE))) {
-            device->Release();
-            return DIENUM_CONTINUE;
-        }
-        const DWORD axisOffsets[] = {DIJOFS_X, DIJOFS_Y, DIJOFS_Z, DIJOFS_RX, DIJOFS_RY, DIJOFS_RZ, DIJOFS_SLIDER(0), DIJOFS_SLIDER(1)};
-        for (const DWORD offset : axisOffsets) {
-            DIPROPRANGE range{};
-            range.diph.dwSize = sizeof(range);
-            range.diph.dwHeaderSize = sizeof(range.diph);
-            range.diph.dwHow = DIPH_BYOFFSET;
-            range.diph.dwObj = offset;
-            range.lMin = -32768;
-            range.lMax = 32767;
-            device->SetProperty(DIPROP_RANGE, &range.diph);
-        }
-        device->Acquire();
-        self->devices_.push_back({device, QString::fromWCharArray(instance->tszProductName)});
-        return DIENUM_CONTINUE;
-    }
-
-    DirectInputManager() {
-        if (SUCCEEDED(DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION,
-                IID_IDirectInput8W, reinterpret_cast<void**>(&input_), nullptr))) {
-            input_->EnumDevices(DI8DEVCLASS_GAMECTRL, enumerate_device, this, DIEDFL_ATTACHEDONLY);
-        }
-    }
-    ~DirectInputManager() {
-        for (auto& entry : devices_) {
-            entry.device->Unacquire();
-            entry.device->Release();
-        }
-        if (input_) input_->Release();
-    }
-};
-#endif
-
 QStringList controller_device_names() {
     QStringList names{QStringLiteral("Auto detect"), QStringLiteral("Keyboard + Mouse")};
-    names.append(xinput_devices());
-#ifdef Q_OS_WIN
-    names.append(DirectInputManager::instance().names());
-#endif
-#ifdef JUMBO64_HAS_SDL3
-    if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-        int count = 0;
-        SDL_JoystickID* ids = SDL_GetGamepads(&count);
-        for (int i = 0; ids && i < count; ++i) {
-            SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
-            if (!pad) continue;
-            const char* rawName = SDL_GetGamepadName(pad);
-            const QString name = QStringLiteral("SDL: ") +
-                QString::fromUtf8(rawName ? rawName : "Gamepad");
-            if (!names.contains(name)) names.push_back(name);
-            SDL_CloseGamepad(pad);
-        }
-        SDL_free(ids);
-    }
-#endif
+    names.append(SdlGamepads::instance().deviceNames());
     return names;
 }
 
@@ -426,88 +267,8 @@ private:
     }
 
     void poll_gamepads() {
-#ifdef Q_OS_WIN
-        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
-            XINPUT_STATE state{};
-            if (XInputGetState(i, &state) != ERROR_SUCCESS) continue;
-            const auto& g = state.Gamepad;
-            const WORD b = g.wButtons;
-            QString value;
-            const auto button = [&](WORD flag, const char* name) {
-                if (b & flag) value = QString::fromLatin1(name);
-            };
-            button(XINPUT_GAMEPAD_A, "A"); button(XINPUT_GAMEPAD_B, "B");
-            button(XINPUT_GAMEPAD_X, "X"); button(XINPUT_GAMEPAD_Y, "Y");
-            button(XINPUT_GAMEPAD_START, "Start"); button(XINPUT_GAMEPAD_BACK, "Back");
-            button(XINPUT_GAMEPAD_LEFT_SHOULDER, "LB"); button(XINPUT_GAMEPAD_RIGHT_SHOULDER, "RB");
-            button(XINPUT_GAMEPAD_DPAD_UP, "D-pad Up"); button(XINPUT_GAMEPAD_DPAD_DOWN, "D-pad Down");
-            button(XINPUT_GAMEPAD_DPAD_LEFT, "D-pad Left"); button(XINPUT_GAMEPAD_DPAD_RIGHT, "D-pad Right");
-            const double lx = g.sThumbLX / 32767.0;
-            const double ly = g.sThumbLY / 32767.0;
-            const double rx = g.sThumbRX / 32767.0;
-            const double ry = -g.sThumbRY / 32767.0;
-            const QString leftDirection = joystick_direction(lx, ly);
-            const QString rightDirection = joystick_direction(rx, ry);
-            if (value.isEmpty() && !leftDirection.isEmpty())
-                value = QStringLiteral("Left Stick ") + leftDirection;
-            if (value.isEmpty() && !rightDirection.isEmpty())
-                value = QStringLiteral("Right Stick ") + rightDirection;
-            if (value.isEmpty() && g.bLeftTrigger / 255.0 > 0.90) value = QStringLiteral("Left Trigger");
-            if (value.isEmpty() && g.bRightTrigger / 255.0 > 0.90) value = QStringLiteral("Right Trigger");
-            if (!value.isEmpty()) { accept_capture(value); return; }
-        }
-        const QString directInputValue = DirectInputManager::instance().poll();
-        if (!directInputValue.isEmpty()) { accept_capture(directInputValue); return; }
-#endif
-#ifdef JUMBO64_HAS_SDL3
-        if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-            int count = 0;
-            SDL_PumpEvents();
-            SDL_JoystickID* ids = SDL_GetGamepads(&count);
-            for (int i = 0; ids && i < count; ++i) {
-                SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]);
-                if (!pad) continue;
-                QString value;
-                const auto button = [&](SDL_GamepadButton id, const char* label) {
-                    if (SDL_GetGamepadButton(pad, id))
-                        value = QString::fromLatin1(label);
-                };
-                button(SDL_GAMEPAD_BUTTON_SOUTH, "A");
-                button(SDL_GAMEPAD_BUTTON_EAST, "B");
-                button(SDL_GAMEPAD_BUTTON_WEST, "X");
-                button(SDL_GAMEPAD_BUTTON_NORTH, "Y");
-                button(SDL_GAMEPAD_BUTTON_START, "Start");
-                button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, "LB");
-                button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "RB");
-                button(SDL_GAMEPAD_BUTTON_DPAD_UP, "D-pad Up");
-                button(SDL_GAMEPAD_BUTTON_DPAD_DOWN, "D-pad Down");
-                button(SDL_GAMEPAD_BUTTON_DPAD_LEFT, "D-pad Left");
-                button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "D-pad Right");
-                const auto axis = [&](SDL_GamepadAxis id) {
-                    return SDL_GetGamepadAxis(pad, id) / 32767.0;
-                };
-                const double lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
-                const double ly = -axis(SDL_GAMEPAD_AXIS_LEFTY);
-                const double rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
-                const double ry = axis(SDL_GAMEPAD_AXIS_RIGHTY);
-                const QString leftDirection = joystick_direction(lx, ly);
-                const QString rightDirection = joystick_direction(rx, ry);
-                if (value.isEmpty() && !leftDirection.isEmpty())
-                    value = QStringLiteral("Left Stick ") + leftDirection;
-                if (value.isEmpty() && !rightDirection.isEmpty())
-                    value = QStringLiteral("Right Stick ") + rightDirection;
-                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.90) value = QStringLiteral("Left Trigger");
-                if (value.isEmpty() && axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.90) value = QStringLiteral("Right Trigger");
-                SDL_CloseGamepad(pad);
-                if (!value.isEmpty()) {
-                    SDL_free(ids);
-                    accept_capture(value);
-                    return;
-                }
-            }
-            SDL_free(ids);
-        }
-#endif
+        const QString value = SdlGamepads::instance().firstActiveInput(0.90);
+        if (!value.isEmpty()) accept_capture(value);
     }
     void open_expression_editor() {
         QDialog dialog(this);
@@ -592,100 +353,9 @@ private:
             levels["Mouse Middle"] = (mouseButtons & Qt::MiddleButton) ? 1.0 : 0.0;
             levels["Mouse Back"] = (mouseButtons & Qt::BackButton) ? 1.0 : 0.0;
             levels["Mouse Forward"] = (mouseButtons & Qt::ForwardButton) ? 1.0 : 0.0;
-#ifdef Q_OS_WIN
-            for (DWORD padIndex = 0; padIndex < XUSER_MAX_COUNT; ++padIndex) {
-                XINPUT_STATE state{};
-                if (XInputGetState(padIndex, &state) != ERROR_SUCCESS) continue;
-                const auto& gamepad = state.Gamepad;
-                const WORD buttons = gamepad.wButtons;
-                const auto setDigital = [&](const QString& name, WORD mask) {
-                    if (buttons & mask) levels[name] = 1.0;
-                };
-                setDigital("A", XINPUT_GAMEPAD_A); setDigital("B", XINPUT_GAMEPAD_B);
-                setDigital("X", XINPUT_GAMEPAD_X); setDigital("Y", XINPUT_GAMEPAD_Y);
-                setDigital("Start", XINPUT_GAMEPAD_START); setDigital("Z", XINPUT_GAMEPAD_BACK);
-                setDigital("L", XINPUT_GAMEPAD_LEFT_SHOULDER);
-                setDigital("R", XINPUT_GAMEPAD_RIGHT_SHOULDER);
-                setDigital("D-pad Up", XINPUT_GAMEPAD_DPAD_UP);
-                setDigital("D-pad Down", XINPUT_GAMEPAD_DPAD_DOWN);
-                setDigital("D-pad Left", XINPUT_GAMEPAD_DPAD_LEFT);
-                setDigital("D-pad Right", XINPUT_GAMEPAD_DPAD_RIGHT);
-                const double lx = gamepad.sThumbLX / 32767.0;
-                const double ly = gamepad.sThumbLY / 32767.0;
-                const double rx = gamepad.sThumbRX / 32767.0;
-                const double ry = gamepad.sThumbRY / 32767.0;
-                levels["Left Stick X+"] = std::max(levels.value("Left Stick X+"), std::max(0.0, lx));
-                levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
-                levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
-                levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
-                const QString leftDirection = joystick_direction(lx, ly);
-                if (!leftDirection.isEmpty()) levels[QStringLiteral("Left Stick ") + leftDirection] =
-                    std::max(levels.value(QStringLiteral("Left Stick ") + leftDirection), std::min(1.0, std::sqrt(lx*lx + ly*ly)));
-                levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
-                levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
-                levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
-                levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
-                const QString rightDirection = joystick_direction(rx, ry);
-                if (!rightDirection.isEmpty()) levels[QStringLiteral("Right Stick ") + rightDirection] =
-                    std::max(levels.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
-                levels["Left Trigger"] = std::max(levels.value("Left Trigger"), gamepad.bLeftTrigger / 255.0);
-                levels["Right Trigger"] = std::max(levels.value("Right Trigger"), gamepad.bRightTrigger / 255.0);
-            }
-#endif
-#ifdef Q_OS_WIN
-            const auto directInputLevels = DirectInputManager::instance().levels();
-            for (auto it = directInputLevels.cbegin(); it != directInputLevels.cend(); ++it)
+            const auto gamepadLevels = SdlGamepads::instance().levels();
+            for (auto it = gamepadLevels.cbegin(); it != gamepadLevels.cend(); ++it)
                 levels[it.key()] = std::max(levels.value(it.key()), it.value());
-#endif
-#ifdef JUMBO64_HAS_SDL3
-            if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-                SDL_PumpEvents();
-                int padCount = 0;
-                SDL_JoystickID* padIds = SDL_GetGamepads(&padCount);
-                for (int padIndex = 0; padIds && padIndex < padCount; ++padIndex) {
-                    SDL_Gamepad* pad = SDL_OpenGamepad(padIds[padIndex]);
-                    if (!pad) continue;
-                    const auto setButton = [&](const QString& name, SDL_GamepadButton button) {
-                        if (SDL_GetGamepadButton(pad, button)) levels[name] = 1.0;
-                    };
-                    setButton("A", SDL_GAMEPAD_BUTTON_SOUTH);
-                    setButton("B", SDL_GAMEPAD_BUTTON_EAST);
-                    setButton("X", SDL_GAMEPAD_BUTTON_WEST);
-                    setButton("Y", SDL_GAMEPAD_BUTTON_NORTH);
-                    setButton("Start", SDL_GAMEPAD_BUTTON_START);
-                    setButton("Z", SDL_GAMEPAD_BUTTON_BACK);
-                    setButton("L", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-                    setButton("R", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-                    setButton("D-pad Up", SDL_GAMEPAD_BUTTON_DPAD_UP);
-                    setButton("D-pad Down", SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-                    setButton("D-pad Left", SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-                    setButton("D-pad Right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-                    const auto axis = [&](SDL_GamepadAxis id) { return SDL_GetGamepadAxis(pad, id) / 32767.0; };
-                    const double lx = axis(SDL_GAMEPAD_AXIS_LEFTX);
-                    const double ly = -axis(SDL_GAMEPAD_AXIS_LEFTY);
-                    const double rx = axis(SDL_GAMEPAD_AXIS_RIGHTX);
-                    const double ry = -axis(SDL_GAMEPAD_AXIS_RIGHTY);
-                    levels["Left Stick X+"] = std::max(levels.value("Left Stick X+"), std::max(0.0, lx));
-                    levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
-                    levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
-                    levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
-                    const QString leftDirection = joystick_direction(lx, ly);
-                    if (!leftDirection.isEmpty()) levels[QStringLiteral("Left Stick ") + leftDirection] =
-                        std::max(levels.value(QStringLiteral("Left Stick ") + leftDirection), std::min(1.0, std::sqrt(lx*lx + ly*ly)));
-                    levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
-                    levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
-                    levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
-                    levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
-                    const QString rightDirection = joystick_direction(rx, ry);
-                    if (!rightDirection.isEmpty()) levels[QStringLiteral("Right Stick ") + rightDirection] =
-                        std::max(levels.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
-                    levels["Left Trigger"] = std::max(levels.value("Left Trigger"), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
-                    levels["Right Trigger"] = std::max(levels.value("Right Trigger"), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
-                    SDL_CloseGamepad(pad);
-                }
-                SDL_free(padIds);
-            }
-#endif
             for (int row = 0; row < list->topLevelItemCount(); ++row) {
                 auto* item = list->topLevelItem(row);
                 auto* bar = qobject_cast<QProgressBar*>(list->itemWidget(item, 1));
@@ -914,13 +584,13 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* controllerMainLayout = new QVBoxLayout(controllerMain);
     auto* controllerForm = new QFormLayout;
     controllerForm->addRow(tr("Primary input API"), combo("input/api",
-        {"Standard Keyboard + Mouse", "XInput", "DirectInput", "SDL"}, "Standard Keyboard + Mouse", controllerMain));
+        {"SDL3 + Keyboard / Mouse"}, "SDL3 + Keyboard / Mouse", controllerMain));
     controllerForm->addRow(tr("Controller extension"), combo("input/extension",
         {"None", "Rumble Pak", "Controller Pak", "Transfer Pak", "Memory Pak"}, "None", controllerMain));
     controllerMainLayout->addLayout(controllerForm);
     controllerMainLayout->addWidget(check("input/keyboard_misc",
         tr("Allow keyboard/mouse as secondary miscellaneous input"), true, controllerMain));
-    add_note(controllerMainLayout, tr("Only Player 1 is enabled by default. Device discovery and live polling are still being integrated; selecting an API does not imply its backend is active yet."));
+    add_note(controllerMainLayout, tr("SDL3 provides controller discovery, hot-plug notifications, button, D-pad, stick, and analog-trigger polling. Keyboard and mouse remain available as additional inputs."));
     controllerMainLayout->addStretch();
     controllerTabs->addTab(controllerMain, tr("Main"));
     for (int port = 1; port <= 4; ++port)
@@ -941,13 +611,13 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     auto* audioPage = page_with_layout(layout);
     auto* audioForm = new QFormLayout;
     audioForm->addRow(tr("Audio API"), combo("audio/api",
-        {"Auto", "Cubeb", "OpenAL", "SDL", "Null"}, "Auto", audioPage));
+        {"Auto", "OpenAL Soft", "SDL3", "Null"}, "OpenAL Soft", audioPage));
     audioForm->addRow(tr("Frontend sample rate"), combo("audio/frontend_rate",
         {"22050 Hz", "44100 Hz", "48000 Hz", "96000 Hz"}, "44100 Hz", audioPage));
     audioForm->addRow(tr("Emulated N64 audio rate"), combo("audio/backend_rate",
         {"Default", "22050 Hz", "44100 Hz", "48000 Hz"}, "Default", audioPage));
     layout->addLayout(audioForm);
-    add_note(layout, tr("Audio API selection is a preference only until the output backends are integrated."));
+    add_note(layout, tr("OpenAL Soft is loaded from src/data/syslib/soft_oal.dll. Device/context creation and queued PCM output are implemented; the emulator audio mixer must still supply generated samples."));
     layout->addStretch();
     add_page("Audio", tr("Audio"), audioPage, audio);
 
