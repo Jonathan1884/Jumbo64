@@ -243,6 +243,7 @@ protected:
     }
 private:
     bool listening_{false};
+    bool mouseCaptureArmed_{false};
     QTimer* pollTimer_{};
 
     void accept_capture(const QString& value) {
@@ -254,6 +255,15 @@ private:
     }
 
     void poll_gamepads() {
+        const Qt::MouseButtons mouse = QGuiApplication::mouseButtons();
+        if (!(mouse & Qt::LeftButton)) mouseCaptureArmed_ = true;
+        if (mouseCaptureArmed_) {
+            if (mouse & Qt::LeftButton) { accept_capture(QStringLiteral("Mouse Left")); return; }
+            if (mouse & Qt::RightButton) { accept_capture(QStringLiteral("Mouse Right")); return; }
+            if (mouse & Qt::MiddleButton) { accept_capture(QStringLiteral("Mouse Middle")); return; }
+            if (mouse & Qt::BackButton) { accept_capture(QStringLiteral("Mouse Back")); return; }
+            if (mouse & Qt::ForwardButton) { accept_capture(QStringLiteral("Mouse Forward")); return; }
+        }
         const QString value = SdlGamepads::instance().firstActiveInput(0.90);
         if (!value.isEmpty()) accept_capture(value);
     }
