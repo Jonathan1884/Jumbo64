@@ -83,19 +83,6 @@ QStringList graphics_adapter_names() {
     return names;
 }
 
-QString joystick_direction(double x, double y) {
-    const double magnitude = std::sqrt(x * x + y * y);
-    if (magnitude <= 0.85) return {};
-    double degrees = std::atan2(y, x) * 180.0 / 3.14159265358979323846;
-    if (degrees < 0.0) degrees += 360.0;
-    const int sector = static_cast<int>(std::floor((degrees + 22.5) / 45.0)) % 8;
-    static const char* directions[] = {
-        "Right", "Up-Right", "Up", "Up-Left",
-        "Left", "Down-Left", "Down", "Down-Right"
-    };
-    return QString::fromLatin1(directions[sector]);
-}
-
 QStringList controller_device_names() {
     QStringList names{QStringLiteral("Auto detect"), QStringLiteral("Keyboard + Mouse")};
     names.append(SdlGamepads::instance().deviceNames());
@@ -298,8 +285,11 @@ private:
             choices.push_back(QStringLiteral("Left Stick ") + direction);
             choices.push_back(QStringLiteral("Right Stick ") + direction);
         }
-        for (int button = 1; button <= 128; ++button)
-            choices.push_back(QStringLiteral("Button %1").arg(button));
+        for (const auto& button : {QStringLiteral("Guide"), QStringLiteral("L3"), QStringLiteral("R3"),
+                 QStringLiteral("Misc 1"), QStringLiteral("Misc 2"), QStringLiteral("Right Paddle 1"),
+                 QStringLiteral("Left Paddle 1"), QStringLiteral("Right Paddle 2"),
+                 QStringLiteral("Left Paddle 2"), QStringLiteral("Touchpad")})
+            choices.push_back(button);
         for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key)
             choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
         for (int key = Qt::Key_0; key <= Qt::Key_9; ++key)
@@ -617,7 +607,36 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     audioForm->addRow(tr("Emulated N64 audio rate"), combo("audio/backend_rate",
         {"Default", "22050 Hz", "44100 Hz", "48000 Hz"}, "Default", audioPage));
     layout->addLayout(audioForm);
-    add_note(layout, tr("OpenAL Soft is loaded from src/data/syslib/soft_oal.dll. Device/context creation and queued PCM output are implemented; the emulator audio mixer must still supply generated samples."));
+    auto* audioTest = new QPushButton(tr("Test audio output"), audioPage);
+    layout->addWidget(audioTest);
+    QObject::connect(audioTest, &QPushButton::clicked, audioPage, [=] {
+        const auto api = audioPage->findChild<QComboBox*>(QStringLiteral("audio/api"));
+        const auto rateBox = audioPage->findChild<QComboBox*>(QStringLiteral("audio/frontend_rate"));
+        const int rate = rateBox ? rateBox->currentText().section(' ', 0, 0).toInt() : 44100;
+        QVector<short> samples;
+        samples.resize(rate / 4 * 2);
+        for (int i = 0; i < rate / 4; ++i) {
+            const short sample = static_cast<short>(std::sin(2.0 * 3.14159265358979323846 * 440.0 * i / rate) * 6000.0);
+            samples[i * 2] = sample;
+            samples[i * 2 + 1] = sample;
+        }
+        bool ok = false;
+        QString error;
+        if (api && api->currentText() == QStringLiteral("SDL3")) {
+            auto& output = SdlAudioOutput::instance();
+            ok = output.start(rate, 2) && output.submit(samples);
+            error = output.errorString();
+        } else if (api && api->currentText() == QStringLiteral("Null")) {
+            ok = true;
+        } else {
+            auto& output = OpenALOutput::instance();
+            ok = output.start(rate, 2) && output.submit(samples);
+            error = output.errorString();
+        }
+        if (ok) QMessageBox::information(audioPage, tr("Audio test"), tr("The test tone was submitted to the selected audio backend."));
+        else QMessageBox::warning(audioPage, tr("Audio test failed"), error.isEmpty() ? tr("The audio backend could not start.") : error);
+    });
+    add_note(layout, tr("SDL3 and OpenAL Soft are loaded from src/data/syslib. Test audio output verifies device/context creation and PCM submission. Emulator audio mixing is not yet connected to either output queue."));
     layout->addStretch();
     add_page("Audio", tr("Audio"), audioPage, audio);
 
