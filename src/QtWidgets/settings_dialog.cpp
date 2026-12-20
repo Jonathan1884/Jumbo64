@@ -143,6 +143,17 @@ public:
             result["Left Stick X-"] = std::max(result.value("Left Stick X-"), std::max(0.0, -x));
             result["Left Stick Y-"] = std::max(result.value("Left Stick Y-"), std::max(0.0, y));
             result["Left Stick Y+"] = std::max(result.value("Left Stick Y+"), std::max(0.0, -y));
+            const QString direction = joystick_direction(x, y);
+            if (!direction.isEmpty()) result[QStringLiteral("Left Stick ") + direction] =
+                std::max(result.value(QStringLiteral("Left Stick ") + direction), std::min(1.0, std::sqrt(x*x + y*y)));
+            const DWORD pov = state.rgdwPOV[0];
+            if (pov != 0xFFFFFFFFu) {
+                const int angle = static_cast<int>(pov / 100u);
+                if (angle >= 315 || angle < 45) result["D-pad Up"] = 1.0;
+                if (angle >= 45 && angle < 135) result["D-pad Right"] = 1.0;
+                if (angle >= 135 && angle < 225) result["D-pad Down"] = 1.0;
+                if (angle >= 225 && angle < 315) result["D-pad Left"] = 1.0;
+            }
             result["Left Trigger"] = std::max(result.value("Left Trigger"),
                 std::max({0.0, state.rglSlider[0] / 32767.0, state.lZ / 32767.0}));
         }
@@ -157,9 +168,17 @@ public:
                 if (state.rgbButtons[button] & 0x80)
                     return QStringLiteral("DirectInput: %1 Button %2").arg(entry.name).arg(button + 1);
             }
+            const DWORD pov = state.rgdwPOV[0];
+            if (pov != 0xFFFFFFFFu) {
+                const int angle = static_cast<int>(pov / 100u);
+                if (angle >= 315 || angle < 45) return QStringLiteral("DirectInput: %1 D-pad Up").arg(entry.name);
+                if (angle >= 45 && angle < 135) return QStringLiteral("DirectInput: %1 D-pad Right").arg(entry.name);
+                if (angle >= 135 && angle < 225) return QStringLiteral("DirectInput: %1 D-pad Down").arg(entry.name);
+                if (angle >= 225 && angle < 315) return QStringLiteral("DirectInput: %1 D-pad Left").arg(entry.name);
+            }
             const QString direction = joystick_direction(state.lX / 32767.0, -state.lY / 32767.0);
-            if (!direction.isEmpty()) return QStringLiteral("DirectInput: %1 %2").arg(entry.name).arg(direction);
-            if (state.rglSlider[0] > 29490) return QStringLiteral("DirectInput: %1 Trigger").arg(entry.name);
+            if (!direction.isEmpty()) return QStringLiteral("DirectInput: %1 Left Stick %2").arg(entry.name).arg(direction);
+            if (state.rglSlider[0] > 29490) return QStringLiteral("DirectInput: %1 Left Trigger").arg(entry.name);
         }
         return {};
     }
@@ -347,6 +366,20 @@ protected:
             event->accept();
             return;
         }
+        if (listening_) {
+            QString buttonName;
+            switch (event->button()) {
+            case Qt::LeftButton: buttonName = QStringLiteral("Mouse Left"); break;
+            case Qt::RightButton: buttonName = QStringLiteral("Mouse Right"); break;
+            case Qt::MiddleButton: buttonName = QStringLiteral("Mouse Middle"); break;
+            case Qt::BackButton: buttonName = QStringLiteral("Mouse Back"); break;
+            case Qt::ForwardButton: buttonName = QStringLiteral("Mouse Forward"); break;
+            default: break;
+            }
+            if (!buttonName.isEmpty()) accept_capture(buttonName);
+            event->accept();
+            return;
+        }
         if (event->button() == Qt::LeftButton) {
             listening_ = true;
             setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #d89b25; }"));
@@ -475,26 +508,43 @@ private:
         dialog.resize(560, 440);
         auto* root = new QVBoxLayout(&dialog);
         auto* source = new QComboBox(&dialog);
-        source->addItems({tr("Keyboard"), tr("Mouse"), tr("Gamepad 1"), tr("Gamepad 2"),
-                          tr("Gamepad 3"), tr("Gamepad 4")});
+        source->addItems({tr("All devices"), tr("Keyboard"), tr("Mouse"), tr("Gamepad 1"),
+                          tr("Gamepad 2"), tr("Gamepad 3"), tr("Gamepad 4")});
         root->addWidget(source);
         auto* list = new QTreeWidget(&dialog);
         list->setColumnCount(2);
         list->setHeaderLabels({tr("Available input"), tr("Live value")});
         list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-        const QStringList choices{
-            "A", "B", "X", "Y", "Start", "Z", "L", "R", "D-pad Up", "D-pad Down",
-            "D-pad Left", "D-pad Right", "Left Stick X-", "Left Stick X+", "Left Stick Y-",
-            "Left Stick Y+", "Right Stick X-", "Right Stick X+", "Right Stick Y-",
-            "Right Stick Y+", "Left Trigger", "Right Trigger", "Mouse Left", "Mouse Right",
-            "Mouse Middle", "Button 1", "Button 2", "Button 3", "Button 4",
-            "Button 5", "Button 6", "Button 7", "Button 8", "Button 9", "Button 10",
-            "Button 11", "Button 12", "Button 13", "Button 14", "Button 15", "Button 16",
-            "Keyboard: Enter", "Keyboard: Space", "Keyboard: W", "Keyboard: A",
-            "Keyboard: S", "Keyboard: D", "Keyboard: Up", "Keyboard: Down",
-            "Keyboard: Left", "Keyboard: Right"
+        QStringList choices{
+            "A", "B", "X", "Y", "Start", "Z", "L", "R",
+            "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right",
+            "Left Stick X-", "Left Stick X+", "Left Stick Y-", "Left Stick Y+",
+            "Right Stick X-", "Right Stick X+", "Right Stick Y-", "Right Stick Y+",
+            "Left Trigger", "Right Trigger",
+            "Mouse Left", "Mouse Right", "Mouse Middle", "Mouse Back", "Mouse Forward"
         };
+        for (const QString& direction : {QStringLiteral("Right"), QStringLiteral("Up-Right"),
+                 QStringLiteral("Up"), QStringLiteral("Up-Left"), QStringLiteral("Left"),
+                 QStringLiteral("Down-Left"), QStringLiteral("Down"), QStringLiteral("Down-Right")}) {
+            choices.push_back(QStringLiteral("Left Stick ") + direction);
+            choices.push_back(QStringLiteral("Right Stick ") + direction);
+        }
+        for (int button = 1; button <= 128; ++button)
+            choices.push_back(QStringLiteral("Button %1").arg(button));
+        for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key)
+            choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
+        for (int key = Qt::Key_0; key <= Qt::Key_9; ++key)
+            choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
+        for (int key = Qt::Key_F1; key <= Qt::Key_F24; ++key)
+            choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
+        for (const int key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Escape,
+                 Qt::Key_Tab, Qt::Key_Backspace, Qt::Key_Insert, Qt::Key_Delete,
+                 Qt::Key_Home, Qt::Key_End, Qt::Key_PageUp, Qt::Key_PageDown,
+                 Qt::Key_Up, Qt::Key_Down, Qt::Key_Left, Qt::Key_Right,
+                 Qt::Key_Shift, Qt::Key_Control, Qt::Key_Alt}) {
+            choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
+        }
         for (const auto& choice : choices) {
             auto* item = new QTreeWidgetItem(list, {choice, QString()});
             const QString kind = choice.startsWith(QStringLiteral("Keyboard:")) ? QStringLiteral("keyboard") :
@@ -509,6 +559,11 @@ private:
             list->setItemWidget(item, 1, level);
         }
         const auto filter_inputs = [=](const QString& selected) {
+            if (selected == tr("All devices")) {
+                for (int i = 0; i < list->topLevelItemCount(); ++i)
+                    list->topLevelItem(i)->setHidden(false);
+                return;
+            }
             const QString kind = selected == tr("Keyboard") ? QStringLiteral("keyboard") :
                                  selected == tr("Mouse") ? QStringLiteral("mouse") :
                                  QStringLiteral("gamepad");
@@ -550,10 +605,16 @@ private:
                 levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
                 levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
                 levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
+                const QString leftDirection = joystick_direction(lx, ly);
+                if (!leftDirection.isEmpty()) levels[QStringLiteral("Left Stick ") + leftDirection] =
+                    std::max(levels.value(QStringLiteral("Left Stick ") + leftDirection), std::min(1.0, std::sqrt(lx*lx + ly*ly)));
                 levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
                 levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
                 levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
                 levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
+                const QString rightDirection = joystick_direction(rx, ry);
+                if (!rightDirection.isEmpty()) levels[QStringLiteral("Right Stick ") + rightDirection] =
+                    std::max(levels.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
                 levels["Left Trigger"] = std::max(levels.value("Left Trigger"), gamepad.bLeftTrigger / 255.0);
                 levels["Right Trigger"] = std::max(levels.value("Right Trigger"), gamepad.bRightTrigger / 255.0);
             }
@@ -594,10 +655,16 @@ private:
                     levels["Left Stick X-"] = std::max(levels.value("Left Stick X-"), std::max(0.0, -lx));
                     levels["Left Stick Y-"] = std::max(levels.value("Left Stick Y-"), std::max(0.0, ly));
                     levels["Left Stick Y+"] = std::max(levels.value("Left Stick Y+"), std::max(0.0, -ly));
+                    const QString leftDirection = joystick_direction(lx, ly);
+                    if (!leftDirection.isEmpty()) levels[QStringLiteral("Left Stick ") + leftDirection] =
+                        std::max(levels.value(QStringLiteral("Left Stick ") + leftDirection), std::min(1.0, std::sqrt(lx*lx + ly*ly)));
                     levels["Right Stick X+"] = std::max(levels.value("Right Stick X+"), std::max(0.0, rx));
                     levels["Right Stick X-"] = std::max(levels.value("Right Stick X-"), std::max(0.0, -rx));
                     levels["Right Stick Y-"] = std::max(levels.value("Right Stick Y-"), std::max(0.0, ry));
                     levels["Right Stick Y+"] = std::max(levels.value("Right Stick Y+"), std::max(0.0, -ry));
+                    const QString rightDirection = joystick_direction(rx, ry);
+                    if (!rightDirection.isEmpty()) levels[QStringLiteral("Right Stick ") + rightDirection] =
+                        std::max(levels.value(QStringLiteral("Right Stick ") + rightDirection), std::min(1.0, std::sqrt(rx*rx + ry*ry)));
                     levels["Left Trigger"] = std::max(levels.value("Left Trigger"), axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
                     levels["Right Trigger"] = std::max(levels.value("Right Trigger"), axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
                     SDL_CloseGamepad(pad);
@@ -679,12 +746,12 @@ QWidget* controller_page(int port, QWidget* parent = nullptr) {
     art->setMinimumWidth(230);
     auto* right = new QVBoxLayout;
     right->addWidget(mapping_block(port, QObject::tr("Face buttons"), {"A", "B", "C-Up", "C-Down", "C-Left", "C-Right"}, page));
-    right->addWidget(mapping_block(port, QObject::tr("Shoulders and triggers"), {"Z trigger", "L shoulder", "R shoulder", "Analog Z"}, page));
+    right->addWidget(mapping_block(port, QObject::tr("Shoulders and triggers"), {"Z", "L shoulder", "R shoulder"}, page));
     diagramRow->addLayout(left, 1);
     diagramRow->addWidget(art, 0, Qt::AlignCenter);
     diagramRow->addLayout(right, 1);
     root->addLayout(diagramRow, 1);
-    add_note(root, QObject::tr("Click a binding to capture a keyboard key. Gamepad capture requires the selected input backend. Analog triggers activate above 0.90; joystick direction capture is above 0.85. X−/X+/Y−/Y+ map to left/right/up/down."));
+    add_note(root, QObject::tr("Every N64 control can be bound to any keyboard key, mouse button, gamepad button, D-pad direction, stick direction, or analog trigger. Use the expression editor for combinations (AND / OR / XOR / NOR / NAND). Stick directions are available as axis components and eight-way directions."));
     return page;
 }
 
