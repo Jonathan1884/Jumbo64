@@ -235,7 +235,7 @@ SdlAudioOutput& SdlAudioOutput::instance(){static SdlAudioOutput value;return va
 SdlAudioOutput::SdlAudioOutput():d_(std::make_unique<Impl>()){}
 SdlAudioOutput::~SdlAudioOutput()=default;
 bool SdlAudioOutput::start(int rate,int channels){
-    stop();
+    stop(); d_->error.clear();
     if(channels!=1&&channels!=2){d_->error="SDL3 audio supports mono or stereo PCM";return false;}
     if(!d_->load())return false;
     if(!d_->init(SDL_INIT_AUDIO_VALUE)){const char* e=d_->getError();d_->error=QString::fromUtf8(e?e:"SDL audio initialization failed");return false;}
@@ -312,12 +312,13 @@ OpenALOutput& OpenALOutput::instance(){static OpenALOutput value;return value;}
 OpenALOutput::OpenALOutput():d_(std::make_unique<Impl>()){}
 OpenALOutput::~OpenALOutput()=default;
 bool OpenALOutput::start(int rate,int channels){
-    stop(); if(channels!=1&&channels!=2){d_->error="OpenAL output supports mono or stereo PCM";return false;}
+    stop(); d_->error.clear(); if(channels!=1&&channels!=2){d_->error="OpenAL output supports mono or stereo PCM";return false;}
     if(!d_->load())return false;
     d_->device=d_->openDevice(nullptr); if(!d_->device){d_->error="alcOpenDevice failed";return false;}
     d_->context=d_->createContext(d_->device,nullptr); if(!d_->context||!d_->makeCurrent(d_->context)){d_->error="OpenAL context creation/current failed";d_->close();return false;}
     d_->sampleRate=rate;d_->channels=channels;d_->genSources(1,&d_->source);d_->buffers.resize(4);d_->genBuffers(d_->buffers.size(),d_->buffers.data());d_->allBuffers=d_->buffers;
-    return d_->source!=0;
+    if(!d_->source){d_->error="alGenSources failed";d_->close();return false;}
+    return true;
 }
 void OpenALOutput::stop() noexcept {if(d_)d_->close();}
 bool OpenALOutput::isOpen()const noexcept{return d_&&d_->context&&d_->source;}
