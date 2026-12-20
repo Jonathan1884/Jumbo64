@@ -165,7 +165,8 @@ QHash<QString,double> SdlGamepads::levels() {
         pressed(BUTTON_MISC1,"Misc 1"); pressed(BUTTON_MISC2,"Misc 2");
         pressed(BUTTON_RIGHT_PADDLE1,"Right Paddle 1"); pressed(BUTTON_LEFT_PADDLE1,"Left Paddle 1");
         pressed(BUTTON_RIGHT_PADDLE2,"Right Paddle 2"); pressed(BUTTON_LEFT_PADDLE2,"Left Paddle 2");
-        pressed(BUTTON_TOUCHPAD,"Touchpad"); pressed(BUTTON_MISC3,"Misc 3"); pressed(BUTTON_MISC4,"Misc 4");\n        pressed(BUTTON_MISC5,"Misc 5"); pressed(BUTTON_MISC6,"Misc 6");
+        pressed(BUTTON_TOUCHPAD,"Touchpad"); pressed(BUTTON_MISC3,"Misc 3"); pressed(BUTTON_MISC4,"Misc 4");
+        pressed(BUTTON_MISC5,"Misc 5"); pressed(BUTTON_MISC6,"Misc 6");
         pressed(BUTTON_LEFT_SHOULDER,"LB"); pressed(BUTTON_RIGHT_SHOULDER,"RB");
         pressed(BUTTON_LEFT_STICK,"L3"); pressed(BUTTON_RIGHT_STICK,"R3");
         pressed(BUTTON_DPAD_UP,"D-pad Up"); pressed(BUTTON_DPAD_DOWN,"D-pad Down");
