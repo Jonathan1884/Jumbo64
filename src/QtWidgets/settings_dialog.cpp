@@ -592,7 +592,7 @@ SettingsDialog::SettingsDialog(const QString& initialPage, QWidget* parent) : QD
     controllerMainLayout->addLayout(controllerForm);
     controllerMainLayout->addWidget(check("input/keyboard_misc",
         tr("Allow keyboard/mouse as secondary miscellaneous input"), true, controllerMain));
-    add_note(controllerMainLayout, tr("SDL3 provides controller discovery, hot-plug notifications, button, D-pad, stick, and analog-trigger polling. Keyboard and mouse remain available as additional inputs."));
+    add_note(controllerMainLayout, tr("SDL3 provides controller discovery, hot-plug notifications, button, D-pad, stick, and analog-trigger polling. Keyboard and mouse remain available as additional inputs. The N64 core still needs SI/PIF controller-command handling before saved bindings can affect gameplay."));
     controllerMainLayout->addStretch();
     controllerTabs->addTab(controllerMain, tr("Main"));
     for (int port = 1; port <= 4; ++port)
