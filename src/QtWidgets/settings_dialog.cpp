@@ -288,7 +288,7 @@ private:
         for (const auto& button : {QStringLiteral("Guide"), QStringLiteral("L3"), QStringLiteral("R3"),
                  QStringLiteral("Misc 1"), QStringLiteral("Misc 2"), QStringLiteral("Right Paddle 1"),
                  QStringLiteral("Left Paddle 1"), QStringLiteral("Right Paddle 2"),
-                 QStringLiteral("Left Paddle 2"), QStringLiteral("Touchpad")})
+                 QStringLiteral("Left Paddle 2"), QStringLiteral("Touchpad"), QStringLiteral("Misc 3"),\n                 QStringLiteral("Misc 4"), QStringLiteral("Misc 5"), QStringLiteral("Misc 6")})
             choices.push_back(button);
         for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key)
             choices.push_back(QStringLiteral("Keyboard: %1").arg(QKeySequence(key).toString()));
