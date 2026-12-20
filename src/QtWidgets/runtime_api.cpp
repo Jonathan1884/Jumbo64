@@ -2,6 +2,8 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
+#include <QPointF>
 #include <QLibrary>
 #include <QMutex>
 #include <QMutexLocker>
@@ -157,7 +159,7 @@ QHash<QString,double> SdlGamepads::levels() {
         SDL_Gamepad* p=it.value();
         const auto pressed=[&](int b,const char* name){ if(d_->button(p,b)) setMax(QString::fromLatin1(name),1.0); };
         pressed(BUTTON_SOUTH,"A"); pressed(BUTTON_EAST,"B"); pressed(BUTTON_WEST,"X"); pressed(BUTTON_NORTH,"Y");
-        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Back"); pressed(BUTTON_GUIDE,"Guide");
+        pressed(BUTTON_START,"Start"); pressed(BUTTON_BACK,"Z"); pressed(BUTTON_GUIDE,"Guide");
         pressed(BUTTON_LEFT_SHOULDER,"LB"); pressed(BUTTON_RIGHT_SHOULDER,"RB");
         pressed(BUTTON_LEFT_STICK,"L3"); pressed(BUTTON_RIGHT_STICK,"R3");
         pressed(BUTTON_DPAD_UP,"D-pad Up"); pressed(BUTTON_DPAD_DOWN,"D-pad Down");
@@ -167,18 +169,18 @@ QHash<QString,double> SdlGamepads::levels() {
         for (const auto& pair : {qMakePair(QStringLiteral("Left Stick"),QPointF(lx,ly)),qMakePair(QStringLiteral("Right Stick"),QPointF(rx,ry))}) {
             const QString prefix=pair.first; const double x=pair.second.x(), y=pair.second.y();
             setMax(prefix+" X+",std::max(0.0,x)); setMax(prefix+" X-",std::max(0.0,-x));
-            setMax(prefix+" Y+",std::max(0.0,y)); setMax(prefix+" Y-",std::max(0.0,-y));
+            setMax(prefix+" Y-",std::max(0.0,y)); setMax(prefix+" Y+",std::max(0.0,-y));
             const QString dir=direction(x,y); if(!dir.isEmpty()) setMax(prefix+" "+dir,std::hypot(x,y));
         }
-        setMax("Left Trigger",(axis(AXIS_LEFT_TRIGGER)+1.0)*0.5);
-        setMax("Right Trigger",(axis(AXIS_RIGHT_TRIGGER)+1.0)*0.5);
+        setMax("Left Trigger",std::max(0.0,axis(AXIS_LEFT_TRIGGER)));
+        setMax("Right Trigger",std::max(0.0,axis(AXIS_RIGHT_TRIGGER)));
     }
     return out;
 }
 
 QString SdlGamepads::firstActiveInput(double threshold) {
     const auto values=levels();
-    static const QStringList priority={"A","B","X","Y","Start","Back","LB","RB","D-pad Up","D-pad Down","D-pad Left","D-pad Right",
+    static const QStringList priority={"A","B","X","Y","Start","Z","LB","RB","D-pad Up","D-pad Down","D-pad Left","D-pad Right",
         "Left Stick Up","Left Stick Down","Left Stick Left","Left Stick Right","Right Stick Up","Right Stick Down","Right Stick Left","Right Stick Right","Left Trigger","Right Trigger"};
     for(const auto& key:priority) if(values.value(key)>threshold) return key;
     for(auto it=values.cbegin();it!=values.cend();++it) if(it.value()>threshold) return it.key();
@@ -213,7 +215,7 @@ struct OpenALOutput::Impl {
     MakeCurrent makeCurrent{}; GenSources genSources{}; DeleteSources deleteSources{}; GenBuffers genBuffers{};
     DeleteBuffers deleteBuffers{}; BufferData bufferData{}; SourceQueue sourceQueue{}; SourceUnqueue sourceUnqueue{};
     SourcePlay sourcePlay{}; SourceStop sourceStop{}; GetSourcei getSourcei{};
-    ALCdevice* device{}; ALCcontext* context{}; ALuint source{}; QVector<ALuint> buffers;
+    ALCdevice* device{}; ALCcontext* context{}; ALuint source{}; QVector<ALuint> buffers; QVector<ALuint> allBuffers;
     QString error; int sampleRate{44100}; int channels{2};
     template<class T> bool resolve(T& p,const char* n){p=reinterpret_cast<T>(library.resolve(n));if(!p){error=QStringLiteral("soft_oal.dll missing symbol: ")+n;return false;}return true;}
     bool load(){
@@ -229,11 +231,11 @@ struct OpenALOutput::Impl {
     ~Impl(){close();}
     void close() noexcept {
         if(context){ if(source){sourceStop(source);ALint queued=0;getSourcei(source,0x1015,&queued);while(queued-->0){ALuint b{};sourceUnqueue(source,1,&b);}deleteSources(1,&source);source=0;}
-            if(!buffers.isEmpty())deleteBuffers(buffers.size(),buffers.constData());
+            if(!allBuffers.isEmpty())deleteBuffers(allBuffers.size(),allBuffers.constData());
             makeCurrent(nullptr);destroyContext(context);context=nullptr; }
         if(device){closeDevice(device);device=nullptr;}
         if(library.isLoaded())library.unload();
-        buffers.clear();
+        buffers.clear();allBuffers.clear();
     }
 };
 
@@ -245,7 +247,7 @@ bool OpenALOutput::start(int rate,int channels){
     if(!d_->load())return false;
     d_->device=d_->openDevice(nullptr); if(!d_->device){d_->error="alcOpenDevice failed";return false;}
     d_->context=d_->createContext(d_->device,nullptr); if(!d_->context||!d_->makeCurrent(d_->context)){d_->error="OpenAL context creation/current failed";d_->close();return false;}
-    d_->sampleRate=rate;d_->channels=channels;d_->genSources(1,&d_->source);d_->buffers.resize(4);d_->genBuffers(d_->buffers.size(),d_->buffers.data());
+    d_->sampleRate=rate;d_->channels=channels;d_->genSources(1,&d_->source);d_->buffers.resize(4);d_->genBuffers(d_->buffers.size(),d_->buffers.data());d_->allBuffers=d_->buffers;
     return d_->source!=0;
 }
 void OpenALOutput::stop() noexcept {if(d_)d_->close();}
