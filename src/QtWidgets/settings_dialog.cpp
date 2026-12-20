@@ -217,6 +217,7 @@ protected:
         }
         if (event->button() == Qt::LeftButton) {
             listening_ = true;
+            mouseCaptureArmed_ = false;
             setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #d89b25; }"));
             setText(tr("Press a key or move an axis / trigger..."));
             setFocus();
