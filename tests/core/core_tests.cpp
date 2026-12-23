@@ -926,6 +926,19 @@ int main() {
     CHECK(cpu.exception() == Cpu::Exception::Interrupt);
     CHECK(cpu.cp0().epc() == virtual_code_base + 16u);
 
+    // VR4300 Config reset value and writable-field behavior. K0=2 disables
+    // KSEG0 caching; fixed implementation fields cannot be overwritten.
+    cpu.reset();
+    CHECK(cpu.cp0().read(15) == 0x00000B22u);
+    CHECK(cpu.cp0().read(16) == 0x7006E463u);
+    cpu.cp0().write(16, 0x0F000000u | (1u << 15) | (1u << 3) | 2u);
+    CHECK(cpu.cp0().read(16) == 0x7F06E46Au);
+    const auto uncached_kseg0 = cpu.cp0().translate(0xFFFFFFFF80001000ull, CpuRegisters::Access::Read);
+    CHECK(uncached_kseg0.status == CpuRegisters::Translation::Success);
+    CHECK(!uncached_kseg0.cacheable);
+    cpu.cp0().write(16, 3u);
+    CHECK(cpu.cp0().translate(0xFFFFFFFF80001000ull, CpuRegisters::Access::Read).cacheable);
+
     // Count advances once per two CPU cycles, while Random advances each
     // cycle. Writing Count resets the half-rate phase.
     cpu.reset();
