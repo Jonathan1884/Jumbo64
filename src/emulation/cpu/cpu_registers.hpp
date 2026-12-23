@@ -58,6 +58,7 @@ private:
     std::array<std::uint64_t, 32> cp0_{};
     std::array<TlbEntry, TlbEntryCount> tlb_{};
     std::uint32_t random_{31};
+    bool count_phase_{false};
     bool exception_in_delay_slot_{false};
 
     void write_tlb(std::size_t index) noexcept;
