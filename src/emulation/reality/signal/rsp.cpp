@@ -270,6 +270,106 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
             }
         }
         break;
+    case 0x32: // LWC2: vector load from DMEM.
+    case 0x3A: { // SWC2: vector store to DMEM.
+        const bool load = op == 0x32u;
+        const auto subop = static_cast<std::uint8_t>((instruction >> 11) & 31u);
+        const auto element = static_cast<std::uint8_t>((instruction >> 7) & 15u);
+        const auto encoded_offset = static_cast<std::int32_t>(instruction & 0x7Fu);
+        const auto signed_offset = (encoded_offset & 0x40) != 0 ? encoded_offset - 0x80 : encoded_offset;
+        static constexpr std::uint8_t scales[12] = {0,1,2,3,4,4,3,3,4,4,4,4};
+        if (subop >= 12u) { unsupported(); break; }
+        const auto address = (a + static_cast<std::uint32_t>(signed_offset * (1 << scales[subop]))) & 0x0FFFu;
+        const auto read_vector_byte = [this, rt](std::uint8_t byte_index) {
+            const auto lane = static_cast<std::uint8_t>((byte_index & 15u) >> 1);
+            const auto value = vr_[rt][lane];
+            return static_cast<std::uint8_t>((byte_index & 1u) == 0 ? value >> 8 : value);
+        };
+        const auto write_vector_byte = [this, rt](std::uint8_t byte_index, std::uint8_t value) {
+            auto& lane = vr_[rt][(byte_index & 15u) >> 1];
+            if ((byte_index & 1u) == 0)
+                lane = static_cast<std::uint16_t>((lane & 0x00FFu) | (static_cast<std::uint16_t>(value) << 8));
+            else
+                lane = static_cast<std::uint16_t>((lane & 0xFF00u) | value);
+        };
+        const auto transfer_bytes = [&](std::uint32_t memory_address, std::uint8_t vector_byte,
+                                        unsigned count, bool to_vector) {
+            for (unsigned i = 0; i < count; ++i) {
+                const auto vector_index = static_cast<std::uint8_t>(vector_byte + i);
+                const auto memory_index = static_cast<std::uint16_t>((memory_address + i) & 0x0FFFu);
+                if (to_vector)
+                    write_vector_byte(vector_index, read_dmem(memory_index));
+                else
+                    write_dmem(memory_index, read_vector_byte(vector_index));
+            }
+        };
+
+        switch (subop) {
+        case 0: case 1: case 2: case 3: { // LBV/LSV/LLV/LDV and SBV/SSV/SLV/SDV.
+            const unsigned size = 1u << subop;
+            const unsigned count = load ? std::min<unsigned>(size, 16u - element) : size;
+            transfer_bytes(address, element, count, load);
+            break;
+        }
+        case 4: { // LQV/SQV: transfer up to the next 16-byte boundary.
+            const unsigned count = std::min<unsigned>(16u - (address & 15u), 16u - element);
+            transfer_bytes(address, element, count, load);
+            break;
+        }
+        case 5: { // LRV/SRV: transfer the tail of the aligned 16-byte block.
+            const unsigned count = address & 15u;
+            const auto aligned = address & ~15u;
+            transfer_bytes(aligned, static_cast<std::uint8_t>(16u - count), count, load);
+            break;
+        }
+        case 6: case 7: { // LPV/LUV and SPV/SUV.
+            for (unsigned i = 0; i < 8; ++i) {
+                const auto memory_index = static_cast<std::uint16_t>((address + i) & 0x0FFFu);
+                if (load) {
+                    const auto byte = read_dmem(memory_index);
+                    vr_[rt][i * 2u] = static_cast<std::uint16_t>(
+                        static_cast<std::uint16_t>(byte) << (subop == 6u ? 8u : 7u));
+                } else {
+                    write_dmem(memory_index, static_cast<std::uint8_t>(vr_[rt][i * 2u] >> 8));
+                }
+            }
+            break;
+        }
+        case 8: { // LHV/SHV: every fourth byte maps to an even vector lane.
+            for (unsigned i = 0; i < 8; ++i) {
+                const auto memory_index = static_cast<std::uint16_t>((address + i * 4u) & 0x0FFFu);
+                if (load) {
+                    const auto byte = read_dmem(memory_index);
+                    vr_[rt][i * 2u] = static_cast<std::uint16_t>(static_cast<std::uint16_t>(byte) << 7);
+                } else {
+                    write_dmem(memory_index, static_cast<std::uint8_t>(vr_[rt][i * 2u] >> 7));
+                }
+            }
+            break;
+        }
+        case 9: { // LFV/SFV: four packed values, spaced two bytes apart.
+            for (unsigned i = 0; i < 4; ++i) {
+                const auto vector_index = static_cast<std::uint8_t>((element + i * 2u) & 15u);
+                const auto memory_index = static_cast<std::uint16_t>((address + i * 2u) & 0x0FFFu);
+                if (load) {
+                    const auto byte = read_dmem(memory_index);
+                    const auto lane = static_cast<std::uint8_t>(vector_index >> 1);
+                    vr_[rt][lane] = static_cast<std::uint16_t>(static_cast<std::uint16_t>(byte) << 7);
+                } else {
+                    const auto lane = static_cast<std::uint8_t>(vector_index >> 1);
+                    write_dmem(memory_index, static_cast<std::uint8_t>(vr_[rt][lane] >> 7));
+                }
+            }
+            break;
+        }
+        default:
+            // Transpose and wrapped-vector transfers require the RSP's
+            // cross-register lane routing and are deliberately rejected.
+            unsupported();
+            break;
+        }
+        break;
+    }
     default: unsupported(); break;
     }
 }
