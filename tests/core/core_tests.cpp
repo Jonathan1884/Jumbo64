@@ -278,6 +278,34 @@ int main() {
         CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x50u + i)) == static_cast<std::uint8_t>(0xB0u + i));
     }
 
+
+    // LTV/STV transpose a diagonal across an eight-register group; LWV/SWV
+    // wrap the vector byte index while transferring a full 16-byte block.
+    for (unsigned i = 0; i < 8; ++i) {
+        const auto value = static_cast<std::uint16_t>(0x1100u + i);
+        vector_rsp.write_dmem(static_cast<std::uint16_t>(0x60u + i * 2u), static_cast<std::uint8_t>(value >> 8));
+        vector_rsp.write_dmem(static_cast<std::uint16_t>(0x61u + i * 2u), static_cast<std::uint8_t>(value));
+    }
+    CHECK(run_vector_memory(true, 11, 0x60u)); // LTV.
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(vector_rsp.vector_element(static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i)) ==
+              static_cast<std::uint16_t>(0x1100u + i));
+    CHECK(run_vector_memory(false, 11, 0x70u)); // STV.
+    for (unsigned i = 0; i < 8; ++i) {
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x70u + i * 2u)) == 0x11u);
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x71u + i * 2u)) == static_cast<std::uint8_t>(i));
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(i),
+            static_cast<std::uint16_t>(((0x20u + i * 2u) << 8) | (0x21u + i * 2u)));
+    CHECK(run_vector_memory(false, 10, 0x80u, 4)); // SWV.
+    for (unsigned i = 0; i < 16; ++i) {
+        const auto byte_index = static_cast<std::uint8_t>((4u + i) & 15u);
+        const auto lane = vector_rsp.vector_element(2, static_cast<std::uint8_t>(byte_index >> 1));
+        const auto expected = static_cast<std::uint8_t>((byte_index & 1u) == 0 ? lane >> 8 : lane);
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x80u + i)) == expected);
+    }
+
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
     CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
     bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
