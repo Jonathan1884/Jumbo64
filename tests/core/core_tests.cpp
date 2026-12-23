@@ -956,6 +956,30 @@ int main() {
     CHECK(cpu.exception() == Cpu::Exception::SystemCall);
     CHECK((cpu.cp0().cause() & (1ull << 31)) == 0u);
 
+    // Absent COP2 operations raise Coprocessor Unusable with CE=2,
+    // including vector load/store encodings.
+    cpu.reset();
+    bus.write32(0x00001000u, 0x48400000u); // COP2.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 2u);
+    cpu.reset();
+    bus.write32(0x00001000u, 0xC8220000u); // LWC2 r2,0(r1).
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 2u);
+
+    // User-mode CP0 access without CU0 raises Coprocessor Unusable (CE=0).
+    cpu.reset();
+    cpu.cp0().write(12, 1ull << 3); // KSU=user, CU0 clear.
+    bus.write32(0x00001000u, 0x40026000u); // MFC0 r2, Status.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 0u);
+
     // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
     cpu.reset();
     bus.write32(0x00008000u, 0x12345678u);
