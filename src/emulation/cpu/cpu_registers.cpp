@@ -186,6 +186,11 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         return {Translation::Miss, 0, true, extended};
     };
 
+    // In a 64-bit mode, the entire region-00 1-TiB segment is extended
+    // addressing, including low addresses that would be 32-bit useg aliases.
+    if (mode64 && (address >> 40) == 0)
+        return translate_tlb(true);
+
     // 32-bit addresses are signed 32-bit virtual addresses: bit 31 must be
     // sign-extended through bits 63:32. This retains the canonical KSEG0/1,
     // KSSEG and KSEG3 aliases while rejecting zero-extended high segments.
