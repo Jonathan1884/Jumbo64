@@ -2,6 +2,7 @@
 
 #include "../mi.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace jumbo64::emulation {
@@ -14,8 +15,10 @@ constexpr std::uint32_t StatusInterruptOnBreak = 1u << 6;
 constexpr std::uint32_t StatusSignalShift = 7;
 }
 
-SignalProcessor::SignalProcessor(SystemBus& bus, InterruptCallback callback)
-    : bus_(bus), interrupt_callback_(std::move(callback)) {
+SignalProcessor::SignalProcessor(SystemBus& bus, InterruptCallback callback,
+                                 CycleCallback cycle_callback)
+    : bus_(bus), interrupt_callback_(std::move(callback)),
+      cycle_callback_(std::move(cycle_callback)) {
     rsp_.set_cop0_callbacks(
         [this](std::uint8_t index) {
             const auto value = read_register(index);
@@ -28,10 +31,19 @@ SignalProcessor::SignalProcessor(SystemBus& bus, InterruptCallback callback)
 }
 
 std::uint32_t SignalProcessor::run_rsp(std::uint32_t instruction_budget) {
-    if ((status_ & StatusSingleStep) == 0) return rsp_.run(instruction_budget);
-    if (rsp_.halted()) return 0;
-    const auto executed = rsp_.run(1);
-    if (!rsp_.halted()) {
+    if (rsp_.halted() || instruction_budget == 0) return 0;
+    const bool single_step = (status_ & StatusSingleStep) != 0;
+    const auto budget = single_step ? std::min<std::uint32_t>(instruction_budget, 1u)
+                                    : instruction_budget;
+    std::uint32_t executed = 0;
+    while (executed < budget && !rsp_.halted()) {
+        const auto before = rsp_.cycle_count();
+        (void)rsp_.step();
+        const auto elapsed = rsp_.cycle_count() - before;
+        if (cycle_callback_ && elapsed != 0) cycle_callback_(elapsed);
+        ++executed;
+    }
+    if (single_step && !rsp_.halted()) {
         rsp_.set_halted(true);
         status_ |= StatusHalt;
     }
