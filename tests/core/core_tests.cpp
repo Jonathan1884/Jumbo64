@@ -865,20 +865,20 @@ int main() {
     // Compatibility-segment permissions and direct-mapped cache attributes.
     tlb_validation.reset();
     tlb_validation.write(12, 2ull << 3); // KSU=10: User mode.
-    CHECK(tlb_validation.translate(0x80000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xFFFFFFFF80000000ull, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
-    CHECK(tlb_validation.translate(0xA0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xFFFFFFFFA0000000ull, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
-    CHECK(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xFFFFFFFFC0000000ull, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
     tlb_validation.write(12, 1ull << 3); // KSU=01: Supervisor mode.
-    CHECK(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xFFFFFFFFC0000000ull, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::Miss); // KSEG2 is supervisor-accessible via TLB
-    CHECK(tlb_validation.translate(0xE0000000u, CpuRegisters::Access::Read).status ==
+    CHECK(tlb_validation.translate(0xFFFFFFFFE0000000ull, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
     tlb_validation.write(12, 0); // Kernel mode
-    const auto cached_kseg0 = tlb_validation.translate(0x80001234u, CpuRegisters::Access::Read);
-    const auto uncached_kseg1 = tlb_validation.translate(0xA0001234u, CpuRegisters::Access::Read);
+    const auto cached_kseg0 = tlb_validation.translate(0xFFFFFFFF80001234ull, CpuRegisters::Access::Read);
+    const auto uncached_kseg1 = tlb_validation.translate(0xFFFFFFFFA0001234ull, CpuRegisters::Access::Read);
     CHECK(cached_kseg0.status == CpuRegisters::Translation::Success &&
            cached_kseg0.physical_address == 0x1234u && cached_kseg0.cacheable);
     CHECK(uncached_kseg1.status == CpuRegisters::Translation::Success &&
@@ -983,6 +983,26 @@ int main() {
     const auto xuseg_high_miss = extended_mmu.translate(0x0000000200003000ull, CpuRegisters::Access::Read);
     CHECK(xuseg_high_miss.status == CpuRegisters::Translation::Miss && xuseg_high_miss.extended_address);
 
+    // The region-00 extended segment is selected by the current mode's own
+    // SX/KX bit, not by UX unconditionally.
+    extended_mmu.reset();
+    extended_mmu.write(12, (1ull << 6) | (1ull << 3)); // SX + Supervisor.
+    extended_mmu.write(10, 0x0000000100000000ull);
+    extended_mmu.write(2, 0x47u);
+    extended_mmu.write(3, 0x87u);
+    extended_mmu.tlb_write_indexed();
+    const auto xsuseg_hit = extended_mmu.translate(0x0000000100000234ull, CpuRegisters::Access::Read);
+    CHECK(xsuseg_hit.status == CpuRegisters::Translation::Success && xsuseg_hit.extended_address);
+
+    extended_mmu.reset();
+    extended_mmu.write(12, 1ull << 7); // KX + Kernel.
+    extended_mmu.write(10, 0x0000000100000000ull);
+    extended_mmu.write(2, 0x47u);
+    extended_mmu.write(3, 0x87u);
+    extended_mmu.tlb_write_indexed();
+    const auto xkuseg_hit = extended_mmu.translate(0x0000000100000234ull, CpuRegisters::Access::Read);
+    CHECK(xkuseg_hit.status == CpuRegisters::Translation::Success && xkuseg_hit.extended_address);
+
     extended_mmu.reset();
     extended_mmu.write(12, (1ull << 6) | (1ull << 3)); // SX + Supervisor.
     extended_mmu.write(10, 0x4000000000000000ull);
@@ -1001,10 +1021,14 @@ int main() {
     extended_mmu.tlb_write_indexed();
     const auto xkseg_hit = extended_mmu.translate(0xC000000000000234ull, CpuRegisters::Access::Read);
     CHECK(xkseg_hit.status == CpuRegisters::Translation::Success && xkseg_hit.physical_address == 0x1234u);
+    CHECK(extended_mmu.translate(0xC00000FF80000000ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError); // Reserved upper 2 GiB of xkseg.
     const auto xkphys_hit = extended_mmu.translate(0x8000000000001234ull, CpuRegisters::Access::Read);
     CHECK(xkphys_hit.status == CpuRegisters::Translation::Success && xkphys_hit.physical_address == 0x1234u);
     CHECK(extended_mmu.translate(0x8000000100001234ull, CpuRegisters::Access::Read).status ==
           CpuRegisters::Translation::AddressError); // Physical bit 32 is outside the N64 bus.
+    CHECK(extended_mmu.translate(0x8000001000001234ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError); // Reserved xkphys bits 58:32 must be zero.
     extended_mmu.write(12, 0); // KX disabled.
     CHECK(extended_mmu.translate(0xC000000000000234ull, CpuRegisters::Access::Read).status ==
           CpuRegisters::Translation::AddressError);
