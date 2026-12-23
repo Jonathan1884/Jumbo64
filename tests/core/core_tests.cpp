@@ -306,6 +306,20 @@ int main() {
         CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x80u + i)) == expected);
     }
 
+
+    CHECK(run_vector_memory(false, 4, 0x98u, 4)); // SQV with a wrapped vector start.
+    CHECK(run_vector_memory(false, 5, 0xA8u, 4)); // SRV continues at the prior 16-byte boundary.
+    for (unsigned i = 0; i < 8; ++i) {
+        const auto first_index = static_cast<std::uint8_t>(4u + i);
+        const auto first_lane = vector_rsp.vector_element(2, static_cast<std::uint8_t>(first_index >> 1));
+        const auto first_byte = static_cast<std::uint8_t>((first_index & 1u) == 0 ? first_lane >> 8 : first_lane);
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x98u + i)) == first_byte);
+        const auto second_index = static_cast<std::uint8_t>((12u + i) & 15u);
+        const auto second_lane = vector_rsp.vector_element(2, static_cast<std::uint8_t>(second_index >> 1));
+        const auto second_byte = static_cast<std::uint8_t>((second_index & 1u) == 0 ? second_lane >> 8 : second_lane);
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0xA0u + i)) == second_byte);
+    }
+
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
     CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
     bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
