@@ -105,8 +105,11 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 28: cp0_[28] = static_cast<std::uint32_t>(value) & 0x0FFFFFC0u; break; // TagLo
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
     case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 0x3Full); break; // PFN + CCA + D/V/G.
-    case 4: // Context: PTEBase is writable; BadVPN2 is hardware-owned.
-        cp0_[4] = (value & 0xFF800000ull) | (cp0_[4] & 0x007FFFF0ull);
+    case 4: // Context: 64-bit PTEBase is writable; BadVPN2 is hardware-owned.
+        cp0_[4] = (value & 0xFFFFFFFFFF800000ull) | (cp0_[4] & 0x007FFFF0ull);
+        break;
+    case 20: // XContext: PTEBase writable; R and BadVPN2 are hardware-owned.
+        cp0_[20] = (value & 0xFFFFFFFE00000000ull) | (cp0_[20] & 0x00000001FFFFFFF0ull);
         break;
     case 7: cp0_[7] = value; break;
     default: cp0_[index] = value; break;
@@ -127,6 +130,9 @@ void CpuRegisters::set_bad_vaddr(std::uint64_t value) noexcept {
     cp0_[8] = value;
     cp0_[4] = (cp0_[4] & ~0x007FFFF0ull) | ((value >> 9) & 0x007FFFF0ull);
     cp0_[10] = (cp0_[10] & 0xFFull) | (value & 0xFFFFFFFFFFFFE000ull);
+    cp0_[20] = (cp0_[20] & 0xFFFFFFFE00000000ull) |
+               ((value >> 31) & 0x180000000ull) |
+               ((value >> 9) & 0x7FFFFFF0ull);
 }
 
 CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access access) const noexcept {

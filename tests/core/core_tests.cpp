@@ -1103,6 +1103,27 @@ int main() {
     cpu.cp0().write(4, 0x0000000Fu);
     CHECK((cpu.cp0().read(4) & 0xFu) == 0u);
 
+    // 64-bit Context and XContext preserve their PTEBase fields while
+    // hardware supplies BadVPN2 and the XContext region identifier.
+    CpuRegisters context64;
+    context64.reset();
+    constexpr std::uint64_t context_pte_base = 0xFEDCBA9876500000ull;
+    constexpr std::uint64_t xcontext_pte_base = 0xABCDEF1200000000ull;
+    constexpr std::uint64_t context_bad_vaddr = 0xC000001234567890ull;
+    context64.write(4, context_pte_base);
+    context64.write(20, xcontext_pte_base);
+    context64.set_bad_vaddr(context_bad_vaddr);
+    CHECK((context64.read(4) & 0xFFFFFFFFFF800000ull) ==
+          (context_pte_base & 0xFFFFFFFFFF800000ull));
+    CHECK((context64.read(4) & 0x007FFFF0ull) ==
+          ((context_bad_vaddr >> 9) & 0x007FFFF0ull));
+    CHECK((context64.read(20) & 0xFFFFFFFE00000000ull) ==
+          (xcontext_pte_base & 0xFFFFFFFE00000000ull));
+    CHECK((context64.read(20) & 0x180000000ull) == 0x180000000ull); // Kernel region 11.
+    CHECK((context64.read(20) & 0x7FFFFFF0ull) ==
+          ((context_bad_vaddr >> 9) & 0x7FFFFFF0ull));
+    CHECK((context64.read(20) & 0xFull) == 0u);
+
     // An unusable COP1 branch must not leak a phantom delay slot into the
     // exception handler. A second exception there must have BD clear.
     cpu.reset();
