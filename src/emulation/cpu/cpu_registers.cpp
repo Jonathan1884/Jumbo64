@@ -135,6 +135,20 @@ void CpuRegisters::set_bad_vaddr(std::uint64_t value) noexcept {
                ((value >> 9) & 0x7FFFFFF0ull);
 }
 
+bool CpuRegisters::is_64bit_addressing_enabled() const noexcept {
+    constexpr std::uint64_t EXL = 1ull << 1, ERL = 1ull << 2;
+    constexpr std::uint64_t UX = 1ull << 5, SX = 1ull << 6, KX = 1ull << 7;
+    const auto status = cp0_[12];
+    if ((status & (EXL | ERL)) != 0)
+        return (status & KX) != 0;
+    switch ((status >> 3) & 3u) {
+    case 0: return (status & KX) != 0;
+    case 1: return (status & SX) != 0;
+    case 2: return (status & UX) != 0;
+    default: return false;
+    }
+}
+
 CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access access) const noexcept {
     constexpr std::uint64_t EXL = 1ull << 1, ERL = 1ull << 2;
     constexpr std::uint64_t UX = 1ull << 5, SX = 1ull << 6, KX = 1ull << 7;
@@ -144,6 +158,7 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
     if (ksu == 3u) return {Translation::AddressError, 0};
     const bool user = ksu == 2u, supervisor = ksu == 1u, kernel = ksu == 0u;
     const bool ux = (status & UX) != 0, sx = (status & SX) != 0, kx = (status & KX) != 0;
+    const bool mode64 = exception_level ? kx : (user ? ux : supervisor ? sx : kx);
 
     auto translate_tlb = [&](bool extended) -> Result {
         const auto current_asid = asid();
@@ -165,65 +180,69 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
             const auto physical64 = (pfn << 12) | (address & offset_mask);
             if (physical64 > 0xFFFFFFFFull)
                 return {Translation::AddressError, 0, true, extended};
-            const auto physical = static_cast<std::uint32_t>(physical64);
             const auto cca = static_cast<std::uint8_t>((lo >> 3) & 7u);
-            return {Translation::Success, physical, cca != 2u, extended};
+            return {Translation::Success, static_cast<std::uint32_t>(physical64), cca != 2u, extended};
         }
         return {Translation::Miss, 0, true, extended};
     };
 
-    // UX selects the 64-bit xuseg view even for low virtual addresses;
-    // with UX clear those same values retain 32-bit useg compatibility.
-    if ((address >> 40) == 0 && ux)
-        return translate_tlb(true);
-
-    // Compatibility segments: the canonical sign-extended 32-bit address
-    // space, plus zero-extended aliases retained for the N64 boot environment.
+    // 32-bit addresses are signed 32-bit virtual addresses: bit 31 must be
+    // sign-extended through bits 63:32. This retains the canonical KSEG0/1,
+    // KSSEG and KSEG3 aliases while rejecting zero-extended high segments.
     const auto upper = address >> 32;
     const auto low = static_cast<std::uint32_t>(address);
-    if (upper == 0 || upper == 0xFFFFFFFFull) {
+    const bool canonical32 =
+        (upper == 0 && (low & 0x80000000u) == 0) ||
+        (upper == 0xFFFFFFFFull && (low & 0x80000000u) != 0);
+    if (canonical32) {
         const auto segment = low >> 29;
         if (user && segment >= 4u) return {Translation::AddressError, 0};
         if (supervisor && (segment == 4u || segment == 5u || segment == 7u))
             return {Translation::AddressError, 0};
-        if (segment == 4u && kernel) return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
-        if (segment == 5u && kernel) return {Translation::Success, low & 0x1FFFFFFFu, false};
-
-        // When 64-bit mode is enabled, zero-extended addresses above 2 GiB
-        // are interpreted as xuseg, not as compatibility KSEG aliases.
-        const bool zero_extended_high = upper == 0 && (low & 0x80000000u) != 0 &&
-            ((user && ux) || (supervisor && sx) || (kernel && kx));
-        if (!zero_extended_high) {
-            if (segment == 6u && user) return {Translation::AddressError, 0};
-            if (segment == 7u && !kernel) return {Translation::AddressError, 0};
-            if (segment < 4u || segment == 6u || segment == 7u) return translate_tlb(false);
-            return {Translation::AddressError, 0};
-        }
+        if (segment == 4u && kernel)
+            return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
+        if (segment == 5u && kernel)
+            return {Translation::Success, low & 0x1FFFFFFFu, false};
+        if (segment == 6u && user) return {Translation::AddressError, 0};
+        if (segment == 7u && !kernel) return {Translation::AddressError, 0};
+        if (segment < 4u || segment == 6u || segment == 7u)
+            return translate_tlb(false);
+        return {Translation::AddressError, 0};
     }
 
-    // MIPS64 extended segments (SEGBITS=40): xuseg, xsseg, xkphys, xkseg.
-    if ((address >> 40) == 0) {
-        if (!ux) return {Translation::AddressError, 0};
-        return translate_tlb(true); // xuseg
-    }
+    if (!mode64) return {Translation::AddressError, 0};
+
+    // The region-00 1-TiB user/supervisor/kernel space is selected by UX, SX
+    // or KX according to the current privilege mode.
+    if ((address >> 40) == 0)
+        return translate_tlb(true);
+
+    // Region 01 is the 1-TiB supervisor space (or kernel's xksseg).
     if ((address & 0xFFFFFF0000000000ull) == 0x4000000000000000ull) {
-        if (user || (supervisor && !sx) || (kernel && !kx)) return {Translation::AddressError, 0};
-        return translate_tlb(true); // xsseg
+        if (user || (supervisor && !sx) || (kernel && !kx))
+            return {Translation::AddressError, 0};
+        return translate_tlb(true);
     }
+
+    // Region 10 is xkphys: CCA[61:59], reserved bits[58:32], PA[31:0].
     if ((address >> 62) == 2u) {
-        if (!kernel || !kx) return {Translation::AddressError, 0};
-        const auto pa = address & 0x0000000FFFFFFFFFull;
-        if ((pa >> 32) != 0) return {Translation::AddressError, 0};
+        if (!kernel || !kx || (address & 0x07FFFFFF00000000ull) != 0)
+            return {Translation::AddressError, 0};
         const auto cca = static_cast<std::uint8_t>((address >> 59) & 7u);
-        return {Translation::Success, static_cast<std::uint32_t>(pa), cca != 2u, true}; // xkphys
+        return {Translation::Success, static_cast<std::uint32_t>(address),
+                cca != 2u, true};
     }
+
+    // Region 11 xkseg ends at C00000FF7FFFFFFF; the upper 2 GiB are
+    // reserved. Sign-extended 32-bit compatibility segments were handled above.
     if ((address & 0xFFFFFF0000000000ull) == 0xC000000000000000ull) {
-        if (!kernel || !kx) return {Translation::AddressError, 0};
-        return translate_tlb(true); // xkseg
+        const auto offset = address & 0x000000FFFFFFFFFFull;
+        if (!kernel || !kx || offset > 0x000000FF7FFFFFFFull)
+            return {Translation::AddressError, 0};
+        return translate_tlb(true);
     }
     return {Translation::AddressError, 0};
 }
-
 void CpuRegisters::enter_exception(std::uint8_t code, std::uint64_t fault_pc,
                                    bool in_delay_slot, std::uint64_t bad_vaddr,
                                    std::uint8_t coprocessor) noexcept {
