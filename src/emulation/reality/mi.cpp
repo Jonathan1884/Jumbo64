@@ -33,7 +33,6 @@ std::uint8_t MipsInterface::read8(std::uint32_t offset) {
 void MipsInterface::write8(std::uint32_t offset, std::uint8_t value) {
     const auto aligned = offset & ~3u;
     const auto shift = static_cast<unsigned>((3u - (offset & 3u)) * 8u);
-    const auto lane_mask = 0xFFu << shift;
     switch (aligned) {
     case ModeOffset: {
         const auto commands = static_cast<std::uint32_t>(value) << shift;
