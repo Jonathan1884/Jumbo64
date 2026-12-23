@@ -234,7 +234,7 @@ bool Rsp::step() {
     case 0x12:
         if (rs < 16u) {
             if (rs == 0u || rs == 2u) {
-                use_vector(rd);
+                if (rs == 0u) use_vector(rd);
                 scalar_destination = rt;
                 scalar_latency = 2;
             } else if (rs == 4u) {
