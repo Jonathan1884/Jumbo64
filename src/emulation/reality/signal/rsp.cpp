@@ -312,14 +312,19 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
             break;
         }
         case 4: { // LQV/SQV: transfer up to the next 16-byte boundary.
-            const unsigned count = std::min<unsigned>(16u - (address & 15u), 16u - element);
+            const unsigned boundary_count = 16u - (address & 15u);
+            const unsigned count = load ? std::min<unsigned>(boundary_count, 16u - element)
+                                        : boundary_count;
             transfer_bytes(address, element, count, load);
             break;
         }
         case 5: { // LRV/SRV: transfer the tail of the aligned 16-byte block.
             const unsigned count = address & 15u;
             const auto aligned = address & ~15u;
-            transfer_bytes(aligned, static_cast<std::uint8_t>(16u - count), count, load);
+            const auto vector_start = load
+                ? static_cast<std::uint8_t>(16u - count)
+                : static_cast<std::uint8_t>((element + 16u - count) & 15u);
+            transfer_bytes(aligned, vector_start, count, load);
             break;
         }
         case 6: case 7: { // LPV/LUV and SPV/SUV.
@@ -374,9 +379,9 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
             const auto first_register = rt & 0x18u;
             const auto diagonal = static_cast<unsigned>(element >> 1);
             for (unsigned slice = 0; slice < 8; ++slice) {
-                const auto register_index = static_cast<std::uint8_t>(
-                    first_register | ((slice + diagonal) & 7u));
-                const auto memory_index = static_cast<std::uint16_t>((aligned + slice * 2u) & 0x0FFFu);
+                const auto source_short = (slice + diagonal) & 7u;
+                const auto register_index = static_cast<std::uint8_t>(first_register | source_short);
+                const auto memory_index = static_cast<std::uint16_t>((aligned + source_short * 2u) & 0x0FFFu);
                 if (load) {
                     const auto value = static_cast<std::uint16_t>(
                         (static_cast<std::uint16_t>(read_dmem(memory_index)) << 8) |
