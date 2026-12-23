@@ -974,8 +974,13 @@ int main() {
     // User-mode CP0 access without CU0 raises Coprocessor Unusable (CE=0).
     cpu.reset();
     cpu.cp0().write(12, 1ull << 3); // KSU=user, CU0 clear.
+    cpu.cp0().write(2, 0x47u); // EntryLo0: physical page 0x1000, V+D+G.
+    cpu.cp0().write(3, 0x47u);
+    cpu.cp0().write(10, 0u);
+    cpu.cp0().write(0, 0u);
+    cpu.cp0().tlb_write_indexed();
     bus.write32(0x00001000u, 0x40026000u); // MFC0 r2, Status.
-    cpu.set_pc(0xFFFFFFFF80001000ull);
+    cpu.set_pc(0x00000000u);
     CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
     CHECK(((cpu.cp0().cause() >> 28) & 3u) == 0u);
