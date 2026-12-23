@@ -458,19 +458,19 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         const bool fr = (cp0_.status() & (1ull << 26)) != 0;
         switch (rs) {
-        case 0x00: set_reg(rt, sign_extend32(fpu_.read_single(rd, fr))); break; // MFC1
+        case 0x00: set_reg(rt, sign_extend32(fpu_.read_single(static_cast<std::uint8_t>(rd), fr))); break; // MFC1
         case 0x01: // DMFC1
             if (!fr && (rd & 1u)) raise(Exception::ReservedInstruction);
-            else set_reg(rt, fpu_.read_double(rd, fr));
+            else set_reg(rt, fpu_.read_double(static_cast<std::uint8_t>(rd), fr));
             break;
-        case 0x02: set_reg(rt, sign_extend32(fpu_.read_control(rd))); break; // CFC1
-        case 0x04: fpu_.write_single(rd, fr, static_cast<std::uint32_t>(rhs)); break; // MTC1
+        case 0x02: set_reg(rt, sign_extend32(fpu_.read_control(static_cast<std::uint8_t>(rd)))); break; // CFC1
+        case 0x04: fpu_.write_single(static_cast<std::uint8_t>(rd), fr, static_cast<std::uint32_t>(rhs)); break; // MTC1
         case 0x05: // DMTC1
             if (!fr && (rd & 1u)) raise(Exception::ReservedInstruction);
-            else fpu_.write_double(rd, fr, rhs);
+            else fpu_.write_double(static_cast<std::uint8_t>(rd), fr, rhs);
             break;
         case 0x06: // CTC1
-            fpu_.write_control(rd, static_cast<std::uint32_t>(rhs));
+            fpu_.write_control(static_cast<std::uint8_t>(rd), static_cast<std::uint32_t>(rhs));
             if (fpu_.exception_enabled()) raise(Exception::FloatingPoint);
             break;
         case 0x08: { // BC1F/T and likely variants
@@ -560,23 +560,23 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
     case 0x31: { // LWC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
-        std::uint64_t v{}; if (load(effective, 4, v, false)) fpu_.write_single(rt, (cp0_.status() & (1ull << 26)) != 0, static_cast<std::uint32_t>(v));
+        std::uint64_t v{}; if (load(effective, 4, v, false)) fpu_.write_single(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0, static_cast<std::uint32_t>(v));
         break;
     }
     case 0x35: { // LDC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
-        std::uint64_t v{}; if (load(effective, 8, v, false)) fpu_.write_double(rt, (cp0_.status() & (1ull << 26)) != 0, v);
+        std::uint64_t v{}; if (load(effective, 8, v, false)) fpu_.write_double(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0, v);
         break;
     }
     case 0x39: { // SWC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
-        store(effective, 4, fpu_.read_single(rt, (cp0_.status() & (1ull << 26)) != 0)); break;
+        (void)store(effective, 4, fpu_.read_single(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0)); break;
     }
     case 0x3D: { // SDC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
-        store(effective, 8, fpu_.read_double(rt, (cp0_.status() & (1ull << 26)) != 0)); break;
+        (void)store(effective, 8, fpu_.read_double(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0)); break;
     }
     case 0x30: // LL
     case 0x34: { // LLD
@@ -670,9 +670,9 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         break;
     }
-    case 0x28: store(effective, 1, rhs); break;
-    case 0x29: store(effective, 2, rhs); break;
-    case 0x2B: store(effective, 4, rhs); break;
+    case 0x28: (void)store(effective, 1, rhs); break;
+    case 0x29: (void)store(effective, 2, rhs); break;
+    case 0x2B: (void)store(effective, 4, rhs); break;
     case 0x2A: { // SWL, big-endian
         const auto aligned = effective & ~3ull;
         std::uint64_t old{};
@@ -717,7 +717,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         break;
     }
-    case 0x3F: store(effective, 8, rhs); break; // SD
+    case 0x3F: (void)store(effective, 8, rhs); break; // SD
     default: raise(Exception::ReservedInstruction); break;
     }
 }
