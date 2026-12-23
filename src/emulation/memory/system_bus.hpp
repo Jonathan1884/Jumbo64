@@ -15,7 +15,7 @@ public:
     using WriteObserver = void (*)(void*, std::uint32_t) noexcept;
     explicit SystemBus(MemoryMap& map) noexcept;
 
-    [[nodiscard]] bool is_mapped(std::uint32_t address) const noexcept { return map_.is_mapped(address); }
+    [[nodiscard]] bool is_mapped(std::uint32_t address) const noexcept;
 
     [[nodiscard]] std::uint8_t read8(std::uint32_t address);
     [[nodiscard]] std::uint16_t read16(std::uint32_t address);
