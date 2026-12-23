@@ -196,7 +196,7 @@ int main() {
 
     // VMOV uses the element field as a source lane and VS as the destination lane.
     vector_rsp.set_vector_element(2, 5, 0xABCDu);
-    vector_rsp.set_vector_element(4, 3, 0x1234u);
+    vector_rsp.set_vector_element(4, 2, 0x1234u);
     CHECK(execute_vector(0x33, 5, 2, 3, 4)); // VMOV v4[3],v2[5].
     CHECK(vector_rsp.vector_element(4, 3) == 0xABCDu);
     CHECK(vector_rsp.vector_element(4, 2) == 0x1234u);
