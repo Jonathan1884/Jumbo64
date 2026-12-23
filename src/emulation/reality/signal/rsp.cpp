@@ -63,8 +63,8 @@ std::uint32_t calculate_divide_result(std::uint32_t input, bool square_root) noe
         const auto index = (normalized >> 22) & 0x1FFu;
         table_value = reciprocal_rom(index);
     } else {
-        const auto index = ((normalized >> 22) & 0x1FEu) | 0x200u | (leading_zeroes & 1u);
-        table_value = reciprocal_sqrt_rom(index & 0x1FFu);
+        const auto index = ((normalized >> 22) & 0x1FEu) | ((leading_zeroes & 1u) << 8);
+        table_value = reciprocal_sqrt_rom(index);
         output_shift >>= 1;
     }
 
