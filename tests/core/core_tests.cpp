@@ -1300,6 +1300,19 @@ int main() {
     CHECK(emulator.console().dp().commands_executed() == commands_before_rect + 2u);
     CHECK((bus.read32(0x04300008u) & (1u << 5)) != 0);
 
+
+    // DPC_END is exclusive: an incomplete 64-bit command remains queued
+    // until the rest of its packet becomes available.
+    bus.write64(0x00000A00u, 0x0000000000000000ull); // NoOp.
+    const auto commands_before_partial = emulator.console().dp().commands_executed();
+    bus.write32(0x04100000u, 0x00000A00u);
+    bus.write32(0x04100004u, 0x00000A04u);
+    CHECK(emulator.console().dp().current() == 0xA00u);
+    CHECK(emulator.console().dp().commands_executed() == commands_before_partial);
+    bus.write32(0x04100004u, 0x00000A08u);
+    CHECK(emulator.console().dp().current() == 0xA08u);
+    CHECK(emulator.console().dp().commands_executed() == commands_before_partial + 1u);
+
     // VR4300 unaligned loads leave their destination untouched on a TLB fault.
     N64 unaligned_cpu_console;
     auto& unaligned_cpu = unaligned_cpu_console.cpu();
