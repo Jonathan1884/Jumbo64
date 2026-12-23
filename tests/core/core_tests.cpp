@@ -567,7 +567,7 @@ int main() {
     CHECK((cpu.cp0().cause() & (1ull << 10)) == 0);
     emulator.console().mi().set_interrupt(MipsInterface::Interrupt::Video, false);
     constexpr std::uint32_t code_base = 0x00001000u;
-    constexpr std::uint32_t virtual_code_base = 0x80001000u;
+    constexpr std::uint64_t virtual_code_base = 0xFFFFFFFF80001000ull;
     const std::uint32_t program[] = {
         0x24010005u, 0x24020007u, 0x00221821u, 0x00222024u,
         0xAD430000u, 0x8D450000u, 0x10A30002u, 0x24060001u,
