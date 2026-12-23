@@ -1148,6 +1148,24 @@ int main() {
     CHECK(unaligned_cpu.step());
     CHECK(unaligned_cpu.reg(4) == 0u);
 
+
+    // A synchronous exception reports once, then the CPU continues at the
+    // architectural exception vector and can return with ERET.
+    N64 exception_console;
+    auto& exception_cpu = exception_console.cpu();
+    auto& exception_bus = exception_console.bus();
+    exception_cpu.cp0().write(12, 1u); // Clear BEV; keep interrupts enabled.
+    exception_bus.write32(0x00001000u, 0x0000000Cu); // SYSCALL.
+    exception_bus.write32(0x00000180u, 0x42000018u); // ERET at general vector.
+    constexpr std::uint64_t syscall_pc = 0xFFFFFFFF80001000ull;
+    exception_cpu.set_pc(syscall_pc);
+    CHECK(!exception_cpu.step());
+    CHECK(exception_cpu.exception() == Cpu::Exception::SystemCall);
+    CHECK(exception_cpu.pc() == 0xFFFFFFFF80000180ull);
+    CHECK(exception_cpu.step()); // Execute the exception handler's ERET.
+    CHECK(exception_cpu.pc() == syscall_pc);
+    CHECK(exception_cpu.exception() == Cpu::Exception::None);
+
     std::cout << "\nPASS: " << checks << " checks completed.\n";
 #undef CHECK
     return 0;
