@@ -1002,10 +1002,13 @@ int main() {
     cpu.cp0().write(16, cpu.cp0().read(16) & ~(1ull << 15)); // Config.BE=0.
     bus.write32(0x00002000u, 0x11223344u);
     bus.write32(0x00001000u, 0x0000228Cu); // Little-endian LW r2,0(r1).
+    bus.write32(0x00001004u, 0x00002390u); // Little-endian LBU r3,0(r1).
     cpu.set_reg(1, 0xFFFFFFFF80002000ull);
     cpu.set_pc(0xFFFFFFFF80001000ull);
     CHECK(cpu.step());
     CHECK(cpu.reg(2) == 0x44332211u);
+    CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 0x11u); // Native little-endian byte zero has no RE lane swap.
 
     cpu.reset();
     cpu.cp0().write(10, 0u);
@@ -1014,11 +1017,25 @@ int main() {
     cpu.cp0().tlb_write_indexed();
     cpu.cp0().write(12, (2ull << 3) | (1ull << 25)); // User + RE, native BE.
     bus.write32(0x00001000u, 0x8C220000u); // Big-endian instruction fetch.
+    bus.write32(0x00001004u, 0x90230000u); // LBU r3,0(r1).
+    bus.write32(0x00001008u, 0x84240000u); // LH r4,0(r1).
+    bus.write32(0x0000100Cu, 0xA0250000u); // SB r5,0(r1).
+    bus.write32(0x00001010u, 0xA0260000u); // SH r6,0(r1).
     bus.write32(0x00002000u, 0x11223344u);
     cpu.set_reg(1, 0x0000000000001000ull);
+    cpu.set_reg(5, 0xAAu);
+    cpu.set_reg(6, 0xBEEFu);
     cpu.set_pc(0x0000000000000000ull);
     CHECK(cpu.step());
     CHECK(cpu.reg(2) == 0x44332211u);
+    CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 0x44u); // RE reverses byte lane 0 to physical lane 3.
+    CHECK(cpu.step());
+    CHECK(cpu.reg(4) == 0x4433u); // RE reverses the halfword lane and byte order.
+    CHECK(cpu.step());
+    CHECK(bus.read8(0x00002003u) == 0xAAu);
+    CHECK(cpu.step());
+    CHECK(bus.read16(0x00002002u) == 0xEFBEu);
 
     // CP0 Count is driven by the actual shared master clock, not by
     // interpreter instruction count: advancing time while the CPU is idle
