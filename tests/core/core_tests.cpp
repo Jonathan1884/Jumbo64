@@ -1027,6 +1027,127 @@ int main() {
         rejected_8mb_native = true;
     }
     CHECK(rejected_8mb_native);
+
+    // Shared-bus open-bus reads preserve the big-endian byte lane.
+    N64 open_bus_console;
+    open_bus_console.bus().write32(0x00000100u, 0x12345678u);
+    CHECK(open_bus_console.bus().read32(0x05000000u) == 0x12345678u);
+    open_bus_console.bus().write8(0x00000101u, 0xABu);
+    CHECK(open_bus_console.bus().read8(0x05000001u) == 0xABu);
+
+    // RSP scalar LW/SW are byte-addressed and wrap at the 4 KiB DMEM boundary.
+    Rsp unaligned_rsp;
+    unaligned_rsp.reset();
+    unaligned_rsp.write_dmem(0x0FFFu, 0x11u);
+    unaligned_rsp.write_dmem(0x0000u, 0x22u);
+    unaligned_rsp.write_dmem(0x0001u, 0x33u);
+    unaligned_rsp.write_dmem(0x0002u, 0x44u);
+    const auto rsp_lw_unaligned = (0x23u << 26) | (1u << 21) | (2u << 16);
+    unaligned_rsp.write_imem(0, static_cast<std::uint8_t>(rsp_lw_unaligned >> 24));
+    unaligned_rsp.write_imem(1, static_cast<std::uint8_t>(rsp_lw_unaligned >> 16));
+    unaligned_rsp.write_imem(2, static_cast<std::uint8_t>(rsp_lw_unaligned >> 8));
+    unaligned_rsp.write_imem(3, static_cast<std::uint8_t>(rsp_lw_unaligned));
+    unaligned_rsp.set_reg(1, 0x0FFFu);
+    unaligned_rsp.set_pc(0);
+    unaligned_rsp.set_halted(false);
+    CHECK(unaligned_rsp.run(1) == 1u);
+    CHECK(unaligned_rsp.reg(2) == 0x11223344u);
+    const auto rsp_sw_unaligned = (0x2Bu << 26) | (1u << 21) | (2u << 16);
+    unaligned_rsp.write_imem(4, static_cast<std::uint8_t>(rsp_sw_unaligned >> 24));
+    unaligned_rsp.write_imem(5, static_cast<std::uint8_t>(rsp_sw_unaligned >> 16));
+    unaligned_rsp.write_imem(6, static_cast<std::uint8_t>(rsp_sw_unaligned >> 8));
+    unaligned_rsp.write_imem(7, static_cast<std::uint8_t>(rsp_sw_unaligned));
+    unaligned_rsp.set_reg(1, 0x0FFEu);
+    unaligned_rsp.set_pc(4);
+    unaligned_rsp.set_halted(false);
+    CHECK(unaligned_rsp.run(1) == 1u);
+    CHECK(unaligned_rsp.read_dmem(0x0FFEu) == 0x11u);
+    CHECK(unaligned_rsp.read_dmem(0x0FFFu) == 0x22u);
+    CHECK(unaligned_rsp.read_dmem(0x0000u) == 0x33u);
+    CHECK(unaligned_rsp.read_dmem(0x0001u) == 0x44u);
+
+    // VMULU saturates to the full unsigned 16-bit range, and VGE equality
+    // is false when either VCO carry/not-equal flag is set.
+    for (std::uint8_t lane = 0; lane < 8; ++lane) {
+        vector_rsp.set_vector_element(1, lane, 0x8000u);
+        vector_rsp.set_vector_element(2, lane, 0x8000u);
+    }
+    CHECK(execute_vector(0x01)); // VMULU: (-1.0 * -1.0) -> unsigned 0x8000.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x8000u);
+    vector_rsp.set_vector_element(1, 0, 10u);
+    vector_rsp.set_vector_element(2, 0, 10u);
+    vector_rsp.set_reg(1, 1u);
+    const auto ctc2_vco_low = (0x12u << 26) | (6u << 21) | (1u << 16);
+    vector_rsp.write_imem(0, static_cast<std::uint8_t>(ctc2_vco_low >> 24));
+    vector_rsp.write_imem(1, static_cast<std::uint8_t>(ctc2_vco_low >> 16));
+    vector_rsp.write_imem(2, static_cast<std::uint8_t>(ctc2_vco_low >> 8));
+    vector_rsp.write_imem(3, static_cast<std::uint8_t>(ctc2_vco_low));
+    vector_rsp.set_pc(0);
+    vector_rsp.set_halted(false);
+    CHECK(vector_rsp.run(1) == 1u);
+    CHECK((vector_rsp.vco() & 1u) != 0);
+    CHECK(execute_vector(0x23)); // VGE must not select VS for equality with VCO_LO set.
+    CHECK((vector_rsp.vcc() & 1u) == 0u);
+
+    // Texture rectangle commands are 16 bytes; the second word must not be
+    // interpreted as a new opcode, or the following FullSync is lost.
+    bus.write64(0x00000900u, 0x2400000000000000ull);
+    bus.write64(0x00000908u, 0x0000000000000000ull);
+    bus.write64(0x00000910u, 0x2900000000000000ull);
+    bus.write32(0x0410000Cu, 1u); // Clear XBUS_DMEM and use RDRAM.
+    const auto commands_before_rect = emulator.console().dp().commands_executed();
+    bus.write32(0x04100000u, 0x00000900u);
+    bus.write32(0x04100004u, 0x00000918u);
+    CHECK(emulator.console().dp().current() == 0x918u);
+    CHECK(emulator.console().dp().commands_executed() == commands_before_rect + 2u);
+    CHECK((bus.read32(0x04300008u) & (1u << 5)) != 0);
+
+    // VR4300 unaligned loads leave their destination untouched on a TLB fault.
+    N64 unaligned_cpu_console;
+    auto& unaligned_cpu = unaligned_cpu_console.cpu();
+    auto& unaligned_bus = unaligned_cpu_console.bus();
+    unaligned_bus.write32(0x00000200u, 0x11223344u);
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000201ull);
+    unaligned_cpu.set_reg(2, 0xAABBCCDDu);
+    unaligned_bus.write32(0x00001000u, 0x88220000u); // LWL r2,0(r1).
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(2) == 0x223344DDu);
+    unaligned_cpu.reset();
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000201ull);
+    unaligned_cpu.set_reg(2, 0xAABBCCDDu);
+    unaligned_bus.write32(0x00001000u, 0x98220000u); // LWR r2,0(r1).
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(2) == 0xFFFFFFFFAABB1122ull);
+    unaligned_cpu.reset();
+    unaligned_cpu.set_reg(1, 0x00000100u); // Unmapped KUSEG address.
+    unaligned_cpu.set_reg(2, 0xCAFEBABEull);
+    unaligned_bus.write32(0x00001000u, 0x88220000u);
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(!unaligned_cpu.step());
+    CHECK(unaligned_cpu.exception() == Cpu::Exception::TlbLoad);
+    CHECK(unaligned_cpu.reg(2) == 0xCAFEBABEull);
+
+    // SWL/SWR/SDL/SDR share the ordinary store path so they invalidate an
+    // overlapping LL reservation and cannot bypass cache/translation faults.
+    unaligned_cpu.reset();
+    unaligned_bus.write32(0x00000200u, 0x01020304u);
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000200ull);
+    unaligned_cpu.set_reg(3, 0xAABBCCDDu);
+    const std::uint32_t unaligned_store_program[] = {
+        0xC0220000u, // LL r2,0(r1).
+        0xA8230001u, // SWL r3,1(r1).
+        0xE0240000u  // SC r4,0(r1): reservation was invalidated.
+    };
+    for (std::size_t i=0;i<std::size(unaligned_store_program);++i)
+        unaligned_bus.write32(0x00001000u+static_cast<std::uint32_t>(i*4u),unaligned_store_program[i]);
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(4) == 0u);
+
     std::cout << "\nPASS: " << checks << " checks completed.\n";
 #undef CHECK
     return 0;
