@@ -181,6 +181,7 @@ bool Rsp::step() {
     const auto rs = static_cast<std::uint8_t>((instruction >> 21) & 31u);
     const auto rt = static_cast<std::uint8_t>((instruction >> 16) & 31u);
     const auto rd = static_cast<std::uint8_t>((instruction >> 11) & 31u);
+    const auto vd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
     const auto function = static_cast<std::uint8_t>(instruction & 63u);
 
     std::array<bool, 32> scalar_sources{};
@@ -219,7 +220,7 @@ bool Rsp::step() {
         use_scalar(rs);
         if (rt == 16u || rt == 17u) scalar_destination = 31;
         break;
-    case 0x02: if (false) {} break;
+    case 0x02: break;
     case 0x03: scalar_destination = 31; break;
     case 0x04: case 0x05: use_scalar(rs); use_scalar(rt); break;
     case 0x06: case 0x07: use_scalar(rs); break;
@@ -245,18 +246,21 @@ bool Rsp::step() {
             }
         } else if (function >= 0x30u && function <= 0x36u) {
             use_vector(rt);
-            vector_destination = rd;
-            vector_latency = (function == 0x33u) ? 1u : 8u;
-            writes_accumulator = function != 0x37u;
-            writes_divider = function != 0x33u;
+            vector_destination = vd;
+            vector_latency = (function == 0x33u || function == 0x32u || function == 0x36u) ? 1u : 8u;
+            writes_accumulator = true;
+            writes_divider = function == 0x30u || function == 0x31u ||
+                             function == 0x34u || function == 0x35u;
             reads_divider_output = function == 0x32u || function == 0x36u;
         } else if (function != 0x37u) {
-            use_vector(rs & 31u);
-            use_vector(rt);
-            vector_destination = rd;
-            writes_accumulator = true;
+            if (function != 0x1Du) {
+                use_vector(rd);
+                use_vector(rt);
+            }
+            vector_destination = vd;
+            writes_accumulator = function != 0x1Du;
             reads_accumulator = function == 0x08u || function == 0x09u ||
-                function == 0x0Au || function == 0x0Bu ||
+                function == 0x02u || function == 0x0Au || function == 0x0Bu ||
                 (function >= 0x0Cu && function <= 0x0Fu) || function == 0x1Du;
         }
         break;
