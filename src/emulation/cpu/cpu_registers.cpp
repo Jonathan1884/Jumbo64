@@ -119,10 +119,10 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         const auto ksu = exception_level ? 0u : static_cast<unsigned>((cp0_[12] >> 3) & 3u);
         if (ksu == 3u)
             return {Translation::AddressError, 0}; // Reserved KSU encoding.
-        if (ksu == 1u && segment >= 4u)
-            return {Translation::AddressError, 0};
-        if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
-            return {Translation::AddressError, 0};
+        if (ksu == 2u && segment >= 4u)
+            return {Translation::AddressError, 0}; // User mode.
+        if (ksu == 1u && (segment == 4u || segment == 5u || segment == 7u))
+            return {Translation::AddressError, 0}; // Supervisor mode.
         if (segment == 4u)
             return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
         if (segment == 5u)
