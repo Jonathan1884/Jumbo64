@@ -6,8 +6,13 @@ namespace jumbo64::emulation {
 SystemBus::SystemBus(MemoryMap& map) noexcept : map_(map) {}
 
 std::uint8_t SystemBus::read8(std::uint32_t address) {
+    const auto shift = static_cast<unsigned>((3u - (address & 3u)) * 8u);
+    if (!map_.is_mapped(address))
+        return static_cast<std::uint8_t>(open_bus_ >> shift);
+
     const auto value = map_.read8(address);
-    open_bus_ = (open_bus_ & 0xFFFFFF00u) | value;
+    const auto lane_mask = 0xFFu << shift;
+    open_bus_ = (open_bus_ & ~lane_mask) | (static_cast<std::uint32_t>(value) << shift);
     return value;
 }
 
@@ -31,7 +36,9 @@ std::uint64_t SystemBus::read64(std::uint32_t address) {
 }
 
 void SystemBus::write8(std::uint32_t address, std::uint8_t value) {
-    open_bus_ = (open_bus_ & 0xFFFFFF00u) | value;
+    const auto shift = static_cast<unsigned>((3u - (address & 3u)) * 8u);
+    const auto lane_mask = 0xFFu << shift;
+    open_bus_ = (open_bus_ & ~lane_mask) | (static_cast<std::uint32_t>(value) << shift);
     map_.write8(address, value);
     if (write_observer_) write_observer_(observer_context_, address);
 }
