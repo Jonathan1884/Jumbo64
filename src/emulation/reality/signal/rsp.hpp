@@ -23,6 +23,8 @@ public:
     [[nodiscard]] bool halted() const noexcept { return halted_; }
     [[nodiscard]] bool broke() const noexcept { return broke_; }
     [[nodiscard]] bool unsupported_instruction() const noexcept { return unsupported_instruction_; }
+    [[nodiscard]] std::uint64_t cycle_count() const noexcept { return cycles_; }
+    [[nodiscard]] std::uint64_t stall_cycles() const noexcept { return stall_cycles_; }
     [[nodiscard]] std::uint16_t pc() const noexcept { return pc_; }
     void set_pc(std::uint16_t value) noexcept;
     void set_halted(bool halted) noexcept { halted_ = halted; }
@@ -56,6 +58,15 @@ private:
     bool halted_{true};
     bool broke_{false};
     bool unsupported_instruction_{false};
+    std::array<std::uint64_t, 32> gpr_ready_cycle_{};
+    std::array<std::uint64_t, 32> vector_ready_cycle_{};
+    std::uint64_t accumulator_ready_cycle_{0};
+    std::uint64_t divider_ready_cycle_{0};
+    std::uint64_t cycles_{0};
+    std::uint64_t stall_cycles_{0};
+    std::uint32_t div_in_{0};
+    std::uint32_t div_out_{0};
+    bool div_input_pending_{false};
     Cop0Read cop0_read_{};
     Cop0Write cop0_write_{};
     BreakCallback break_callback_{};
