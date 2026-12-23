@@ -211,15 +211,20 @@ bool Cpu::step() {
     next_is_delay_slot_ = false;
     if ((instruction_pc & 3u) != 0) {
         raise(Exception::AddressErrorFetch, instruction_pc);
+        cp0_.tick();
         return !halted_;
     }
     if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
         raise(Exception::Interrupt);
+        cp0_.tick();
         return !halted_;
     }
     std::uint32_t physical{};
     bool cached = true;
-    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) return !halted_;
+    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) {
+        cp0_.tick();
+        return !halted_;
+    }
     const auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
     pc_ = next_pc_;
     next_pc_ += 4u;
@@ -501,9 +506,11 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x10: { // COP0: system control, TLB and exception return
         const auto cop_rs = rs;
-        const auto ksu = (cp0_.status() >> 3) & 3u;
-        const bool cu0 = (cp0_.status() & (1ull << 28)) != 0;
-        if (ksu != 0u && !cu0) {
+        const auto status = cp0_.status();
+        const auto ksu = (status >> 3) & 3u;
+        const bool kernel_mode = (status & ((1ull << 1) | (1ull << 2))) != 0 || ksu == 0u;
+        const bool cu0 = (status & (1ull << 28)) != 0;
+        if (!kernel_mode && !cu0) {
             raise(Exception::CoprocessorUnusable, 0, false, 0);
             break;
         }
