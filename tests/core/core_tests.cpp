@@ -969,6 +969,7 @@ int main() {
     cpu.set_pc(0xFFFFFFFF80001000ull);
     CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 1u);
     CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::SystemCall);
     CHECK((cpu.cp0().cause() & (1ull << 31)) == 0u);
