@@ -186,6 +186,13 @@ bool Rsp::step() {
     const auto vd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
     const auto function = static_cast<std::uint8_t>(instruction & 63u);
 
+    const bool is_divide_low = op == 0x12u && rs >= 16u &&
+                               (function == 0x31u || function == 0x35u);
+    const bool is_divide_high = op == 0x12u && rs >= 16u &&
+                                (function == 0x32u || function == 0x36u);
+    if (div_input_pending_ && !is_divide_low && !is_divide_high)
+        div_input_pending_ = false;
+
     std::array<bool, 32> scalar_sources{};
     std::array<bool, 32> vector_sources{};
     int scalar_destination = -1;
