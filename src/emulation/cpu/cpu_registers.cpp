@@ -78,7 +78,6 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 9: // Count
         cp0_[9] = static_cast<std::uint32_t>(value);
         count_master_phase_ = 0;
-        random_master_phase_ = 0;
         break;
     case 10: // EntryHi
         cp0_[10] = (value & 0xFFFFFFFFFFFFE000ull) | (value & 0xFFull);

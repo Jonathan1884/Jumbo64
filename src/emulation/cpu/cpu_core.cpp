@@ -149,7 +149,7 @@ bool Cpu::load(std::uint64_t address, unsigned width, std::uint64_t& value, bool
     bool cached = true;
     if (!translate(address, CpuRegisters::Access::Read, p, &cached)) return false;
     const bool little = cp0_.data_is_little_endian();
-    const auto lane = p ^ ((little && width == 1) ? 3u : (little && width == 2) ? 2u : 0u);
+    const auto lane = p;
     switch (width) {
     case 1: value = cached ? cache_.read8(lane) : bus_.read8(lane); break;
     case 2: {

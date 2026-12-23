@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Jumbo64 VERSION 0.1.20 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
+project(Jumbo64 VERSION 0.1.30 DESCRIPTION "Cross-platform Nintendo 64 emulator" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -124,7 +124,7 @@ if(JUMBO64_BUILD_APP)
         endforeach()
     endif()
     target_compile_definitions(Jumbo64 PRIVATE
-        JUMBO64_VERSION="0.1.20"
+        JUMBO64_VERSION="0.1.30"
         JUMBO64_OPENICON_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/data/openicon"
     )
 
