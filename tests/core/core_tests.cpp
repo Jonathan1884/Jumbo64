@@ -1061,6 +1061,26 @@ int main() {
     mi_mode_bus.write32(0x04300000u, 1u << 11); // MI_MODE lowers DP interrupt.
     CHECK((mi_mode_bus.read32(0x04300008u) & (1u << 5)) == 0);
 
+
+    // BEV selects the uncached exception vectors; TLB refill vectors differ
+    // between 32-bit compatibility and 64-bit kernel addressing.
+    N64 vector_console;
+    auto& vector_cpu = vector_console.cpu();
+    vector_cpu.set_pc(0x00001000u); // KUSEG miss while BEV is set by reset.
+    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.exception() == Cpu::Exception::TlbLoad);
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00200ull);
+    vector_cpu.reset();
+    vector_cpu.cp0().write(12, (1ull << 22) | (1ull << 7)); // BEV + KX.
+    vector_cpu.set_pc(0x00001000u);
+    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00280ull);
+    vector_cpu.reset();
+    vector_console.bus().write32(0x00001000u, 0x0000000Cu); // SYSCALL.
+    vector_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00380ull);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
