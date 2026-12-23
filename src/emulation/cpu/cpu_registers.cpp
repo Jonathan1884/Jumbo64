@@ -159,6 +159,11 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         return {Translation::Miss, 0, true, extended};
     };
 
+    // UX selects the 64-bit xuseg view even for low virtual addresses;
+    // with UX clear those same values retain 32-bit useg compatibility.
+    if ((address >> 40) == 0 && ux)
+        return translate_tlb(true);
+
     // Compatibility segments: the canonical sign-extended 32-bit address
     // space, plus zero-extended aliases retained for the N64 boot environment.
     const auto upper = address >> 32;

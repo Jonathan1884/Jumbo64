@@ -955,6 +955,71 @@ int main() {
     cpu.cp0().tick();
     CHECK(cpu.cp0().read(9) == 21u);
 
+    // MIPS64 KX/SX/UX extended segments use the full virtual address in
+    // the TLB and distinguish XTLB refill misses from 32-bit TLB misses.
+    CpuRegisters extended_mmu;
+    extended_mmu.reset();
+    extended_mmu.write(12, (1ull << 5) | (2ull << 3)); // UX + User.
+    extended_mmu.write(10, 0u);
+    extended_mmu.write(2, 0x47u); // PA 0x1000, G/V/D.
+    extended_mmu.write(3, 0x87u); // PA 0x2000, G/V/D.
+    extended_mmu.tlb_write_indexed();
+    const auto xuseg_hit = extended_mmu.translate(0x0000000000000234ull, CpuRegisters::Access::Read);
+    CHECK(xuseg_hit.status == CpuRegisters::Translation::Success);
+    CHECK(xuseg_hit.physical_address == 0x1234u && xuseg_hit.extended_address);
+    const auto xuseg_miss = extended_mmu.translate(0x0000000000003000ull, CpuRegisters::Access::Read);
+    CHECK(xuseg_miss.status == CpuRegisters::Translation::Miss && xuseg_miss.extended_address);
+
+    extended_mmu.reset();
+    extended_mmu.write(12, (1ull << 6) | (1ull << 3)); // SX + Supervisor.
+    extended_mmu.write(10, 0x4000000000000000ull);
+    extended_mmu.write(2, 0x47u);
+    extended_mmu.write(3, 0x87u);
+    extended_mmu.tlb_write_indexed();
+    const auto xsseg_hit = extended_mmu.translate(0x4000000000000234ull, CpuRegisters::Access::Read);
+    CHECK(xsseg_hit.status == CpuRegisters::Translation::Success && xsseg_hit.extended_address);
+    CHECK(xsseg_hit.physical_address == 0x1234u);
+
+    extended_mmu.reset();
+    extended_mmu.write(12, 1ull << 7); // KX + Kernel.
+    extended_mmu.write(10, 0xC000000000000000ull);
+    extended_mmu.write(2, 0x47u);
+    extended_mmu.write(3, 0x87u);
+    extended_mmu.tlb_write_indexed();
+    const auto xkseg_hit = extended_mmu.translate(0xC000000000000234ull, CpuRegisters::Access::Read);
+    CHECK(xkseg_hit.status == CpuRegisters::Translation::Success && xkseg_hit.physical_address == 0x1234u);
+    const auto xkphys_hit = extended_mmu.translate(0x8000000000001234ull, CpuRegisters::Access::Read);
+    CHECK(xkphys_hit.status == CpuRegisters::Translation::Success && xkphys_hit.physical_address == 0x1234u);
+    extended_mmu.write(12, 0); // KX disabled.
+    CHECK(extended_mmu.translate(0xC000000000000234ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError);
+    CHECK(extended_mmu.translate(0x0000010000000000ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError);
+
+    // Config.BE controls native instruction/data byte order. Status.RE
+    // reverses data accesses in User mode without reversing instruction fetch.
+    cpu.reset();
+    cpu.cp0().write(16, cpu.cp0().read(16) & ~(1ull << 15)); // Config.BE=0.
+    bus.write32(0x00002000u, 0x11223344u);
+    bus.write32(0x00001000u, 0x0000228Cu); // Little-endian LW r2,0(r1).
+    cpu.set_reg(1, 0xFFFFFFFF80002000ull);
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.reg(2) == 0x44332211u);
+
+    cpu.reset();
+    cpu.cp0().write(10, 0u);
+    cpu.cp0().write(2, 0x47u);
+    cpu.cp0().write(3, 0x87u);
+    cpu.cp0().tlb_write_indexed();
+    cpu.cp0().write(12, (2ull << 3) | (1ull << 25)); // User + RE, native BE.
+    bus.write32(0x00001000u, 0x8C220000u); // Big-endian instruction fetch.
+    bus.write32(0x00002000u, 0x11223344u);
+    cpu.set_reg(1, 0x0000000000001000ull);
+    cpu.set_pc(0x0000000000000000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.reg(2) == 0x44332211u);
+
     // Context only accepts PTEBase writes; BadVPN2 is updated by BadVAddr.
     cpu.cp0().write(4, 0xFF800000u);
     cpu.cp0().set_bad_vaddr(0x12345000u);
