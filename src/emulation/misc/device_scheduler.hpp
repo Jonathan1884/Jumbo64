@@ -15,11 +15,13 @@ public:
     using Tick = std::uint64_t;
     using EventId = std::uint64_t;
     using Callback = std::function<void()>;
+    using AdvanceCallback = void (*)(void*, Tick) noexcept;
 
     static constexpr Tick CpuCycleTicks = 2;
     static constexpr Tick RcpCycleTicks = 3;
 
     [[nodiscard]] Tick now() const noexcept { return now_; }
+    void set_advance_observer(void* context, AdvanceCallback callback) noexcept { advance_context_ = context; advance_callback_ = callback; }
     [[nodiscard]] EventId schedule_at(Tick timestamp, Callback callback);
     [[nodiscard]] EventId schedule_after(Tick delay, Callback callback);
     [[nodiscard]] EventId schedule_after_cpu_cycles(Tick cycles, Callback callback);
@@ -27,6 +29,7 @@ public:
     bool cancel(EventId id);
     void run_until(Tick target);
     void reset() noexcept;
+    void advance_to(Tick timestamp) noexcept;
 
 private:
     struct Event {
@@ -43,6 +46,8 @@ private:
     };
 
     Tick now_{0};
+    void* advance_context_{nullptr};
+    AdvanceCallback advance_callback_{nullptr};
     EventId next_id_{1};
     std::uint64_t next_sequence_{0};
     std::priority_queue<Event, std::vector<Event>, Later> events_;

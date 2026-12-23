@@ -9,7 +9,9 @@ namespace jumbo64::emulation {
 
 DeviceScheduler::EventId DeviceScheduler::schedule_at(Tick timestamp, Callback callback) {
     if (!callback) throw std::invalid_argument("Scheduler callback must be valid");
-    if (timestamp < now_) throw std::invalid_argument("Cannot schedule an event in the past");
+    // Nested device callbacks can discover an event after the shared clock has
+    // advanced. Such an event is due immediately; never move time backwards.
+    timestamp = std::max(timestamp, now_);
     if (next_id_ == 0) throw std::overflow_error("Scheduler event ID overflow");
 
     const auto id = next_id_++;
@@ -42,6 +44,13 @@ bool DeviceScheduler::cancel(EventId id) {
     return true;
 }
 
+void DeviceScheduler::advance_to(Tick timestamp) noexcept {
+    if (timestamp <= now_) return;
+    const auto elapsed = timestamp - now_;
+    now_ = timestamp;
+    if (advance_callback_) advance_callback_(advance_context_, elapsed);
+}
+
 void DeviceScheduler::run_until(Tick target) {
     // Device callbacks may synchronously advance another device (for example,
     // an RSP step advancing the shared RCP clock). Keep the timeline monotonic
@@ -50,13 +59,13 @@ void DeviceScheduler::run_until(Tick target) {
     while (!events_.empty() && events_.top().timestamp <= target) {
         Event event = events_.top();
         events_.pop();
-        now_ = std::max(now_, event.timestamp);
+        advance_to(std::max(now_, event.timestamp));
         pending_.erase(event.id);
         if (cancelled_.erase(event.id) != 0) continue;
         event.callback();
         target = std::max(target, now_);
     }
-    now_ = std::max(now_, target);
+    advance_to(std::max(now_, target));
 }
 
 void DeviceScheduler::reset() noexcept {

@@ -15,6 +15,18 @@ N64::N64(bool attach_64dd)
       cartridge_(std::make_shared<Cartridge>()),
       disk_drive_(attach_64dd ? std::make_shared<DiskDrive64>() : nullptr),
       bus_(memory_map_), cpu_(bus_) {
+    scheduler_.set_advance_observer(this, [](void* context, DeviceScheduler::Tick elapsed) noexcept {
+        auto* console = static_cast<N64*>(context);
+        console->cpu_.cp0().advance_master_ticks(elapsed);
+    });
+    cpu_.set_clock_callback(this, [](void* context, std::uint64_t cycles) noexcept {
+        auto* console = static_cast<N64*>(context);
+        constexpr auto ticks_per_cycle = DeviceScheduler::CpuCycleTicks;
+        const auto now = console->scheduler_.now();
+        const auto max_tick = static_cast<std::uint64_t>(-1);
+        if (cycles > (max_tick - now) / ticks_per_cycle) return;
+        console->scheduler_.run_until(now + cycles * ticks_per_cycle);
+    });
     io_ = std::make_shared<IoInterface>();
     mi_ = std::make_shared<MipsInterface>([this](bool pending) {
         cpu_.set_mi_interrupt_pending(pending);

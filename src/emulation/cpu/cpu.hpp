@@ -19,7 +19,9 @@ public:
         TlbModified, AddressErrorFetch, CoprocessorUnusable, Interrupt, FloatingPoint
     };
 
+    using ClockCallback = void (*)(void*, std::uint64_t) noexcept;
     explicit Cpu(SystemBus& bus) noexcept;
+    void set_clock_callback(void* context, ClockCallback callback) noexcept { clock_context_ = context; clock_callback_ = callback; }
     ~Cpu();
     Cpu(const Cpu&) = delete;
     Cpu& operator=(const Cpu&) = delete;
@@ -65,6 +67,10 @@ private:
     bool reservation_valid_{false};
     std::uint32_t reservation_address_{0};
     unsigned reservation_width_{0};
+    void* clock_context_{nullptr};
+    ClockCallback clock_callback_{nullptr};
+
+    void advance_clock(std::uint64_t cycles = 1) noexcept;
 
     [[nodiscard]] bool translate(std::uint64_t address, CpuRegisters::Access access,
                                  std::uint32_t& physical, bool* cacheable = nullptr);
@@ -72,7 +78,7 @@ private:
                             bool sign_extend);
     [[nodiscard]] bool store(std::uint64_t address, unsigned width, std::uint64_t value);
     void raise(Exception exception, std::uint64_t bad_address = 0, bool tlb_refill = false,
-               std::uint8_t coprocessor = 0) noexcept;
+               std::uint8_t coprocessor = 0, bool extended_refill = false) noexcept;
     void execute(std::uint32_t instruction, std::uint64_t instruction_pc);
 };
 

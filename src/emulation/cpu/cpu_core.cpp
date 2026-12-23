@@ -40,6 +40,17 @@ Product128 multiply_signed64(std::uint64_t a, std::uint64_t b) noexcept {
     return product;
 }
 
+std::uint16_t byte_swap16(std::uint16_t v) noexcept {
+    return static_cast<std::uint16_t>((v << 8) | (v >> 8));
+}
+std::uint32_t byte_swap32(std::uint32_t v) noexcept {
+    return (v << 24) | ((v << 8) & 0x00FF0000u) | ((v >> 8) & 0x0000FF00u) | (v >> 24);
+}
+std::uint64_t byte_swap64(std::uint64_t v) noexcept {
+    return (static_cast<std::uint64_t>(byte_swap32(static_cast<std::uint32_t>(v))) << 32) |
+           byte_swap32(static_cast<std::uint32_t>(v >> 32));
+}
+
 } // namespace
 
 Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus), cache_(bus) {
@@ -54,6 +65,14 @@ Cpu::Cpu(SystemBus& bus) noexcept : bus_(bus), cache_(bus) {
 
 Cpu::~Cpu() {
     bus_.clear_write_observer(this);
+}
+
+void Cpu::advance_clock(std::uint64_t cycles) noexcept {
+    if (clock_callback_) {
+        clock_callback_(clock_context_, cycles);
+    } else {
+        cp0_.advance_master_ticks(cycles * 2u);
+    }
 }
 
 void Cpu::reset() noexcept {
@@ -108,7 +127,7 @@ bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uin
     switch (result.status) {
     case CpuRegisters::Translation::Success: physical = result.physical_address; if (cacheable) *cacheable = result.cacheable; return true;
     case CpuRegisters::Translation::Miss:
-        raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address, true);
+        raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address, true, 0, result.extended_address);
         return false;
     case CpuRegisters::Translation::Invalid:
         raise(access == CpuRegisters::Access::Write ? Exception::TlbStore : Exception::TlbLoad, address);
@@ -129,11 +148,28 @@ bool Cpu::load(std::uint64_t address, unsigned width, std::uint64_t& value, bool
     std::uint32_t p{};
     bool cached = true;
     if (!translate(address, CpuRegisters::Access::Read, p, &cached)) return false;
+    const bool little = cp0_.data_is_little_endian();
+    const auto lane = p ^ ((little && width == 1) ? 3u : (little && width == 2) ? 2u : 0u);
     switch (width) {
-    case 1: value = cached ? cache_.read8(p) : bus_.read8(p); break;
-    case 2: { auto v=cached ? cache_.read16(p) : bus_.read16(p); value=sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int16_t>(v))) : v; break; }
-    case 4: { auto v=cached ? cache_.read32(p) : bus_.read32(p); value=sign_extend ? sign_extend32(v) : v; break; }
-    case 8: value=cached ? cache_.read64(p) : bus_.read64(p); break;
+    case 1: value = cached ? cache_.read8(lane) : bus_.read8(lane); break;
+    case 2: {
+        auto v = cached ? cache_.read16(lane) : bus_.read16(lane);
+        if (little) v = byte_swap16(v);
+        value = sign_extend ? static_cast<std::uint64_t>(static_cast<std::int64_t>(std::bit_cast<std::int16_t>(v))) : v;
+        break;
+    }
+    case 4: {
+        auto v = cached ? cache_.read32(lane) : bus_.read32(lane);
+        if (little) v = byte_swap32(v);
+        value = sign_extend ? sign_extend32(v) : v;
+        break;
+    }
+    case 8: {
+        auto v = cached ? cache_.read64(lane) : bus_.read64(lane);
+        if (little) v = byte_swap64(v);
+        value = v;
+        break;
+    }
     default: return false;
     }
     if (width == 1 && sign_extend)
@@ -149,18 +185,23 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     bool cached = true;
     if (!translate(address, CpuRegisters::Access::Write, p, &cached)) return false;
     if (reservation_valid_ && ((p & ~0xFu) == (reservation_address_ & ~0xFu))) reservation_valid_ = false;
+    const bool little = cp0_.data_is_little_endian();
+    const auto lane = p ^ ((little && width == 1) ? 3u : (little && width == 2) ? 2u : 0u);
+    if (little && width == 2) value = byte_swap16(static_cast<std::uint16_t>(value));
+    if (little && width == 4) value = byte_swap32(static_cast<std::uint32_t>(value));
+    if (little && width == 8) value = byte_swap64(value);
     switch (width) {
-    case 1: if (cached) cache_.write8(p, static_cast<std::uint8_t>(value)); else bus_.write8(p, static_cast<std::uint8_t>(value)); break;
-    case 2: if (cached) cache_.write16(p, static_cast<std::uint16_t>(value)); else bus_.write16(p, static_cast<std::uint16_t>(value)); break;
-    case 4: if (cached) cache_.write32(p, static_cast<std::uint32_t>(value)); else bus_.write32(p, static_cast<std::uint32_t>(value)); break;
-    case 8: if (cached) cache_.write64(p, value); else bus_.write64(p, value); break;
+    case 1: if (cached) cache_.write8(lane, static_cast<std::uint8_t>(value)); else bus_.write8(lane, static_cast<std::uint8_t>(value)); break;
+    case 2: if (cached) cache_.write16(lane, static_cast<std::uint16_t>(value)); else bus_.write16(lane, static_cast<std::uint16_t>(value)); break;
+    case 4: if (cached) cache_.write32(lane, static_cast<std::uint32_t>(value)); else bus_.write32(lane, static_cast<std::uint32_t>(value)); break;
+    case 8: if (cached) cache_.write64(lane, value); else bus_.write64(lane, value); break;
     default: return false;
     }
     return true;
 }
 
 void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill,
-                 std::uint8_t coprocessor) noexcept {
+                 std::uint8_t coprocessor, bool extended_refill) noexcept {
     // An exception cancels any delay-slot state tentatively scheduled by the
     // instruction decoder. The handler must always begin outside a delay slot.
     next_is_delay_slot_ = false;
@@ -192,7 +233,7 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill,
     const bool kernel_64 = (cp0_.status() & (1ull << 7)) != 0; // Status.KX.
     const auto base = bev ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
     const std::uint64_t vector_offset = refill
-        ? (bev ? (kernel_64 ? 0x280ull : 0x200ull) : (kernel_64 ? 0x80ull : 0x00ull))
+        ? (bev ? ((kernel_64 || extended_refill) ? 0x280ull : 0x200ull) : ((kernel_64 || extended_refill) ? 0x80ull : 0x00ull))
         : (bev ? 0x380ull : 0x180ull);
     pc_ = base + vector_offset;
     next_pc_ = pc_ + 4u;
@@ -211,7 +252,7 @@ bool Cpu::step() {
     next_is_delay_slot_ = false;
     if ((instruction_pc & 3u) != 0) {
         raise(Exception::AddressErrorFetch, instruction_pc);
-        cp0_.tick();
+        advance_clock();
         return !halted_;
     }
     if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
@@ -225,7 +266,8 @@ bool Cpu::step() {
         cp0_.tick();
         return !halted_;
     }
-    const auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
+    auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
+    if (cp0_.instruction_is_little_endian()) instruction = byte_swap32(instruction);
     pc_ = next_pc_;
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
