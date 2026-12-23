@@ -987,6 +987,12 @@ int main() {
     CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
     CHECK(((cpu.cp0().cause() >> 28) & 3u) == 2u);
+    cpu.reset();
+    bus.write32(0x00001000u, 0x4C000000u); // COP3.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 3u);
 
     // User-mode CP0 access without CU0 raises Coprocessor Unusable (CE=0).
     cpu.reset();
