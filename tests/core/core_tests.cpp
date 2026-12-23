@@ -375,7 +375,7 @@ int main() {
     cpu.cp0().write(12, (1ull << 22) | 1ull | (1ull << 10)); // BEV, IE, IM2.
     bus.write32(0x00001000u, 0u);
     cpu.set_pc(0xFFFFFFFF80001000ull);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::Interrupt);
     cpu.reset();
     bus.write32(0x0430000Cu, 1u << 3); // Clear the VI mask.
@@ -410,20 +410,20 @@ int main() {
     bus.write32(code_base + 8, 0x20220001u);
     cpu.set_pc(virtual_code_base);
     CHECK(cpu.step() && cpu.step());
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::ArithmeticOverflow);
 
     cpu.reset();
     cpu.set_reg(1, 0x101u);
     bus.write32(code_base, 0x84220000u);
     cpu.set_pc(virtual_code_base);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::AddressErrorLoad);
     CHECK(cpu.bad_vaddr() == 0x101u && cpu.fault_pc() == virtual_code_base);
 
     cpu.reset();
     cpu.set_pc(virtual_code_base + 2u);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::AddressErrorFetch);
     CHECK(cpu.bad_vaddr() == virtual_code_base + 2u);
 
@@ -549,7 +549,7 @@ int main() {
     cpu.set_reg(2, 7);
     bus.write32(code_base, 0x00220034u); // TEQ r1, r2
     cpu.set_pc(virtual_code_base);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::Trap);
     CHECK(((cpu.cp0().cause() >> 2) & 31u) == 13u);
 
@@ -558,7 +558,7 @@ int main() {
     cpu.set_reg(1, 10);
     bus.write32(code_base, 0x04280005u); // TGEI r1, 5
     cpu.set_pc(virtual_code_base);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::Trap);
     CHECK((cpu.cp0().cause() & (1ull << 31)) == 0);
 
@@ -717,7 +717,7 @@ int main() {
     // An unmapped kuseg access must report a TLB load exception and BadVAddr.
     cpu.reset();
     cpu.set_pc(0x00400000u);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::TlbLoad);
     CHECK(cpu.cp0().read(8) == 0x00400000u);
     CHECK(cpu.cp0().read(14) == 0x00400000u);
@@ -732,7 +732,7 @@ int main() {
     cpu.set_pc(virtual_code_base);
     CHECK(cpu.step());
     CHECK(cpu.step());
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::Interrupt);
     CHECK(cpu.cp0().epc() == virtual_code_base + 8u);
 
@@ -881,7 +881,7 @@ int main() {
     bus.write32(code_base + 4u, cpu_div_s);
     cpu.set_pc(virtual_code_base);
     CHECK(cpu.step());
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
     CHECK(cpu.cp0().epc() == virtual_code_base);
     CHECK((cpu.cp0().cause() & (1ull << 31)) != 0); // BD
@@ -895,7 +895,7 @@ int main() {
     const auto ctc1_pending = (0x11u << 26) | (0x06u << 21) | (1u << 16) | (31u << 11);
     bus.write32(code_base, ctc1_pending);
     cpu.set_pc(virtual_code_base);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
     CHECK(((cpu.cp0().cause() >> 2) & 31u) == 15u);
     CHECK((cpu.fpu().read_control(31) & (1u << 16)) != 0);
@@ -905,7 +905,7 @@ int main() {
     cpu.cp0().write(12, 1ull << 22); // BEV, CU1 disabled.
     bus.write32(code_base, cpu_div_s);
     cpu.set_pc(virtual_code_base);
-    CHECK(!cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
     CHECK(((cpu.cp0().cause() >> 2) & 31u) == 11u);
 
@@ -1191,18 +1191,18 @@ int main() {
     N64 vector_console;
     auto& vector_cpu = vector_console.cpu();
     vector_cpu.set_pc(0x00001000u); // KUSEG miss while BEV is set by reset.
-    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.step());
     CHECK(vector_cpu.exception() == Cpu::Exception::TlbLoad);
     CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00200ull);
     vector_cpu.reset();
     vector_cpu.cp0().write(12, (1ull << 22) | (1ull << 7)); // BEV + KX.
     vector_cpu.set_pc(0x00001000u);
-    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.step());
     CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00280ull);
     vector_cpu.reset();
     vector_console.bus().write32(0x00001000u, 0x0000000Cu); // SYSCALL.
     vector_cpu.set_pc(0xFFFFFFFF80001000ull);
-    CHECK(!vector_cpu.step());
+    CHECK(vector_cpu.step());
     CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00380ull);
 
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
@@ -1336,7 +1336,7 @@ int main() {
     unaligned_cpu.set_reg(2, 0xCAFEBABEull);
     unaligned_bus.write32(0x00001000u, 0x88220000u);
     unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
-    CHECK(!unaligned_cpu.step());
+    CHECK(unaligned_cpu.step());
     CHECK(unaligned_cpu.exception() == Cpu::Exception::TlbLoad);
     CHECK(unaligned_cpu.reg(2) == 0xCAFEBABEull);
 
@@ -1370,7 +1370,7 @@ int main() {
     exception_bus.write32(0x00000180u, 0x42000018u); // ERET at general vector.
     constexpr std::uint64_t syscall_pc = 0xFFFFFFFF80001000ull;
     exception_cpu.set_pc(syscall_pc);
-    CHECK(!exception_cpu.step());
+    CHECK(exception_cpu.step());
     CHECK(exception_cpu.exception() == Cpu::Exception::SystemCall);
     CHECK(exception_cpu.pc() == 0xFFFFFFFF80000180ull);
     CHECK(exception_cpu.step()); // Execute the exception handler's ERET.
