@@ -688,9 +688,52 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         return;
     }
 
+    if (function == 0x30u || function == 0x31u || function == 0x32u ||
+        function == 0x34u || function == 0x35u || function == 0x36u) {
+        const auto source = vr_[vt][element & 7u];
+        const auto signed_source = std::bit_cast<std::int16_t>(source);
+        const auto destination_lane = static_cast<std::uint8_t>(vs & 7u);
+
+        if (function == 0x32u || function == 0x36u) {
+            // H operations return the previous divider result's high half,
+            // then stage the high half of the next 32-bit input.
+            vr_[vd][destination_lane] = static_cast<std::uint16_t>(div_out_ >> 16);
+            div_in_ = static_cast<std::uint32_t>(static_cast<std::int32_t>(signed_source)) << 16;
+            div_input_pending_ = true;
+        } else {
+            const bool square_root = function == 0x34u || function == 0x35u;
+            if (function == 0x30u || function == 0x34u) {
+                // The single-precision forms sign-extend the 16-bit source.
+                div_in_ = static_cast<std::uint32_t>(static_cast<std::int32_t>(signed_source));
+            } else if (div_input_pending_) {
+                div_in_ |= source;
+            } else {
+                // L without a preceding H is a zero-extended 16-bit operand.
+                div_in_ = source;
+            }
+            div_out_ = calculate_divide_result(div_in_, square_root);
+            div_input_pending_ = false;
+            vr_[vd][destination_lane] = static_cast<std::uint16_t>(div_out_);
+        }
+
+        // All scalar divide operations copy the selected VT operand into
+        // ACC_LO as a side effect, using the same element broadcast rules.
+        for (unsigned lane = 0; lane < 8; ++lane) {
+            const auto low = vr_[vt][select[element][lane]];
+            const auto bits = static_cast<std::uint64_t>(accumulator_[lane]) & ~std::uint64_t{0xFFFFu};
+            accumulator_[lane] = wrap48(static_cast<std::int64_t>(bits | low));
+        }
+        return;
+    }
+
     if (function == 0x33u) { // VMOV: element selects VT, VS selects the VD lane.
         if (element > 7u || vs > 7u) { unsupported(); return; }
         vr_[vd][vs] = vr_[vt][element];
+        for (unsigned lane = 0; lane < 8; ++lane) {
+            const auto low = vr_[vt][select[element][lane]];
+            const auto bits = static_cast<std::uint64_t>(accumulator_[lane]) & ~std::uint64_t{0xFFFFu};
+            accumulator_[lane] = wrap48(static_cast<std::int64_t>(bits | low));
+        }
         return;
     }
     if (function == 0x37u) // VNOP.
@@ -707,6 +750,37 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         std::uint16_t result = 0;
 
         switch (function) {
+        // MPEG DCT round and inverse-quantization operations.
+        case 0x02: case 0x0A: { // VRNDP / VRNDN.
+            const auto current = accumulator_[lane];
+            const bool should_add = function == 0x0Au ? current < 0 : current > 0;
+            if (should_add) {
+                const auto operand = sr * (vs == 1u ? 65536ll : 1ll);
+                accumulator_[lane] = wrap48(current + operand);
+            }
+            result = clamp_signed(accumulator_[lane] >> 16);
+            break;
+        }
+        case 0x03: { // VMULQ: MPEG inverse quantization.
+            const auto product = sl * sr;
+            auto value = product * 65536ll;
+            if (product < 0) value += 31ll * 65536ll;
+            accumulator_[lane] = wrap48(value);
+            result = static_cast<std::uint16_t>(clamp_signed(accumulator_[lane] >> 17) & 0xFFF0u);
+            break;
+        }
+        case 0x0B: { // VMACQ: MPEG accumulator oddification.
+            auto value = accumulator_[lane];
+            const bool bit21 = ((static_cast<std::uint64_t>(value) >> 21) & 1u) != 0;
+            if (value < 0 && !bit21)
+                value += 32ll * 65536ll;
+            else if (value >= 32ll * 65536ll && !bit21)
+                value -= 32ll * 65536ll;
+            accumulator_[lane] = wrap48(value);
+            result = static_cast<std::uint16_t>(clamp_signed(accumulator_[lane] >> 17) & 0xFFF0u);
+            break;
+        }
+
         // Signed fractional multiply family.
         case 0x00: { // VMULF
             accumulator_[lane] = wrap48(sl * sr * 2 + 0x8000);
