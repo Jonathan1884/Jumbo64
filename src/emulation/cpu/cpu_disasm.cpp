@@ -22,6 +22,7 @@ std::string CpuDisassembler::disassemble(std::uint32_t ins, std::uint64_t pc) {
     const auto rs = (ins >> 21) & 31u;
     const auto rt = (ins >> 16) & 31u;
     const auto rd = (ins >> 11) & 31u;
+    const auto fd = (ins >> 6) & 31u;
     const auto sh = (ins >> 6) & 31u;
     const auto fn = ins & 63u;
     const auto imm = std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(ins));
