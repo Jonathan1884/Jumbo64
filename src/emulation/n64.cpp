@@ -19,6 +19,9 @@ N64::N64(bool attach_64dd)
     mi_ = std::make_shared<MipsInterface>([this](bool pending) {
         cpu_.set_mi_interrupt_pending(pending);
     });
+    si_ = std::make_shared<SerialInterface>(bus_, *io_, [this](bool asserted) {
+        mi_->set_interrupt(MipsInterface::Interrupt::Serial, asserted);
+    });
     sp_ = std::make_shared<SignalProcessor>(bus_, [this](bool asserted) {
         mi_->set_interrupt(MipsInterface::Interrupt::SignalProcessor, asserted);
     });
@@ -32,6 +35,7 @@ void N64::configure_memory_map() {
     memory_map_.map_device(NativeRdramBase, NativeRdramSize, rdram_);
     memory_map_.map_device(Cartridge::BaseAddress, Cartridge::WindowSize, cartridge_);
     memory_map_.map_device(0x04300000u, MipsInterface::RegisterSize, mi_);
+    memory_map_.map_device(0x04800000u, SerialInterface::RegisterSize, si_);
     memory_map_.map_device(0x1FC00000u, IoInterface::WindowSize, io_);
     memory_map_.map_device(0x04100000u, DisplayProcessor::RegisterSize, dp_);
     memory_map_.map_device(0x04000000u, SignalProcessor::MemorySize, sp_);
@@ -79,6 +83,7 @@ void N64::reset() {
     dp_->reset();
     mi_->reset();
     io_->reset();
+    si_->reset();
     scheduler_.reset();
     cpu_.reset();
     bus_.set_open_bus_value(0xFFFFFFFFu);
