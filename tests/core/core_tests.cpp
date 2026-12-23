@@ -994,10 +994,20 @@ int main() {
     CHECK(xkseg_hit.status == CpuRegisters::Translation::Success && xkseg_hit.physical_address == 0x1234u);
     const auto xkphys_hit = extended_mmu.translate(0x8000000000001234ull, CpuRegisters::Access::Read);
     CHECK(xkphys_hit.status == CpuRegisters::Translation::Success && xkphys_hit.physical_address == 0x1234u);
+    CHECK(extended_mmu.translate(0x8000000100001234ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError); // Physical bit 32 is outside the N64 bus.
     extended_mmu.write(12, 0); // KX disabled.
     CHECK(extended_mmu.translate(0xC000000000000234ull, CpuRegisters::Access::Read).status ==
           CpuRegisters::Translation::AddressError);
     CHECK(extended_mmu.translate(0x0000010000000000ull, CpuRegisters::Access::Read).status ==
+          CpuRegisters::Translation::AddressError);
+    extended_mmu.reset();
+    extended_mmu.write(12, (1ull << 5) | (2ull << 3)); // UX + User.
+    extended_mmu.write(10, 0u);
+    extended_mmu.write(2, 0x04000047u); // TLB PFN resolves above 32-bit PA.
+    extended_mmu.write(3, 0x04000047u);
+    extended_mmu.tlb_write_indexed();
+    CHECK(extended_mmu.translate(0x234u, CpuRegisters::Access::Read).status ==
           CpuRegisters::Translation::AddressError);
 
     // Config.BE controls native instruction/data byte order. Status.RE
