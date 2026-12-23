@@ -186,7 +186,7 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     if (!translate(address, CpuRegisters::Access::Write, p, &cached)) return false;
     if (reservation_valid_ && ((p & ~0xFu) == (reservation_address_ & ~0xFu))) reservation_valid_ = false;
     const bool little = cp0_.data_is_little_endian();
-    const auto lane = p ^ ((little && width == 1) ? 3u : (little && width == 2) ? 2u : 0u);
+    const auto lane = p;
     if (little && width == 2) value = byte_swap16(static_cast<std::uint16_t>(value));
     if (little && width == 4) value = byte_swap32(static_cast<std::uint32_t>(value));
     if (little && width == 8) value = byte_swap64(value);
@@ -257,13 +257,13 @@ bool Cpu::step() {
     }
     if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
         raise(Exception::Interrupt);
-        cp0_.tick();
+        advance_clock();
         return !halted_;
     }
     std::uint32_t physical{};
     bool cached = true;
     if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) {
-        cp0_.tick();
+        advance_clock();
         return !halted_;
     }
     auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
@@ -271,7 +271,7 @@ bool Cpu::step() {
     pc_ = next_pc_;
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
-    cp0_.tick();
+    advance_clock();
     return !halted_;
 }
 
