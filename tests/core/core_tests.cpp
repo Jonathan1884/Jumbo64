@@ -765,6 +765,10 @@ int main() {
 
     // Debugger utilities and code-cache bookkeeping are independently testable.
     CHECK(CpuDisassembler::disassemble(0x24010005u) == "ADDIU r1, r0, 5");
+    CHECK(CpuDisassembler::disassemble(0x40026000u) == "MFC0 r2, c12");
+    CHECK(CpuDisassembler::disassemble(0x88220001u) == "LWL r2, 1(r1)");
+    CHECK(CpuDisassembler::disassemble(0x460208C0u) == "ADD.S f3, f1, f2");
+    CHECK(CpuDisassembler::disassemble(0x45010001u) == "BC1T 0x8");
     CpuCallStack call_stack;
     call_stack.on_call(0x1000u, 0x1008u, 0x2000u);
     call_stack.on_call(0x2000u, 0x2008u, 0x3000u);
