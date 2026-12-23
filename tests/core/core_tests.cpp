@@ -1028,7 +1028,7 @@ int main() {
     bus.write32(0x0000100Cu, 0x88270004u); // LWL r7,4(r1).
     bus.write32(0x00001010u, 0x98270001u); // LWR r7,1(r1).
     bus.write32(0x00001014u, 0xA0250000u); // SB r5,0(r1).
-    bus.write32(0x00001018u, 0xA0260000u); // SH r6,0(r1).
+    bus.write32(0x00001018u, 0xA4260000u); // SH r6,0(r1).
     bus.write32(0x0000101Cu, 0xA8280004u); // SWL r8,4(r1).
     bus.write32(0x00001020u, 0xB8280001u); // SWR r8,1(r1).
     bus.write32(0x00002000u, 0x11223344u);
