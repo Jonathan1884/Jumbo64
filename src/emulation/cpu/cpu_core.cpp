@@ -99,7 +99,6 @@ void Cpu::clear_exception() noexcept {
     fault_pc_ = 0;
     bad_vaddr_ = 0;
     halted_ = false;
-    exception_raised_this_step_ = false;
 }
 
 bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical, bool* cacheable) {
