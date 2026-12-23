@@ -236,7 +236,7 @@ int main() {
     CHECK(vector_rsp.vector_element(8, 0) == 0x0001u);
     vector_rsp.set_vector_element(2, 0, 0xFFFFu);
     CHECK(execute_vector(0x31, 0, 2, 0, 8)); // No H: sign-extended -1.
-    CHECK(vector_rsp.vector_element(8, 0) == 0x0000u);
+    CHECK(vector_rsp.vector_element(8, 0) == 0x3FFFu);
 
     // The single-lane divide operations also copy the selected VT vector into
     // the accumulator low slice.
