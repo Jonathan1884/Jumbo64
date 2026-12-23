@@ -60,6 +60,7 @@ private:
     Exception exception_{Exception::None};
     std::uint64_t fault_pc_{0}, current_instruction_pc_{0}, bad_vaddr_{0};
     bool halted_{false};
+    bool exception_raised_this_step_{false};
     bool current_delay_slot_{false};
     bool next_is_delay_slot_{false};
     bool reservation_valid_{false};
