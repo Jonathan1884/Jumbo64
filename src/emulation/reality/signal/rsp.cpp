@@ -11,7 +11,7 @@ std::int32_t signed32(std::uint32_t value) noexcept {
     return std::bit_cast<std::int32_t>(value);
 }
 
-std::uint64_t integer_sqrt(std::uint64_t value) noexcept {
+constexpr std::uint64_t integer_sqrt(std::uint64_t value) noexcept {
     std::uint64_t result = 0;
     std::uint64_t bit = std::uint64_t{1} << 62;
     while (bit > value) bit >>= 2;
@@ -27,24 +27,40 @@ std::uint64_t integer_sqrt(std::uint64_t value) noexcept {
     return result;
 }
 
-// The RSP's 512-entry reciprocal ROM is the integer sequence
-// floor(65536 * (512 - index) / (512 + index)).
-std::uint16_t reciprocal_rom(std::uint32_t index) noexcept {
-    const auto numerator = std::uint64_t{65536} * (512u - (index & 0x1FFu));
-    const auto value = numerator / (512u + (index & 0x1FFu));
-    return static_cast<std::uint16_t>(std::min<std::uint64_t>(value, 0xFFFFu));
+constexpr std::array<std::uint16_t, 512> make_reciprocal_rom() noexcept {
+    std::array<std::uint16_t, 512> table{};
+    for (std::uint32_t index = 0; index < table.size(); ++index) {
+        const auto numerator = std::uint64_t{65536} * (512u - index);
+        const auto value = numerator / (512u + index);
+        table[index] = static_cast<std::uint16_t>(value > 0xFFFFu ? 0xFFFFu : value);
+    }
+    return table;
 }
 
-// The reciprocal-square-root ROM has two 256-entry mantissa banks selected
-// by the normalized input exponent parity. Integer square root keeps the
-// generated ROM values deterministic across MSVC, GCC and Clang.
+constexpr std::array<std::uint16_t, 512> make_reciprocal_sqrt_rom() noexcept {
+    std::array<std::uint16_t, 512> table{};
+    for (std::uint32_t index = 0; index < table.size(); ++index) {
+        const auto mantissa = index & 0xFFu;
+        const std::uint64_t numerator = (index & 0x100u) != 0 ? 256u : 128u;
+        const auto radicand = ((std::uint64_t{1} << 34) * numerator) / (256u + mantissa);
+        const auto root = integer_sqrt(radicand);
+        const auto value = root > 65536u ? root - 65536u : 0u;
+        table[index] = static_cast<std::uint16_t>(value > 0xFFFFu ? 0xFFFFu : value);
+    }
+    return table;
+}
+
+// These are the RSP's immutable lookup ROMs, generated at compile time with
+// integer arithmetic so host floating-point modes cannot affect the results.
+constexpr auto ReciprocalRom = make_reciprocal_rom();
+constexpr auto ReciprocalSqrtRom = make_reciprocal_sqrt_rom();
+
+std::uint16_t reciprocal_rom(std::uint32_t index) noexcept {
+    return ReciprocalRom[index & 0x1FFu];
+}
+
 std::uint16_t reciprocal_sqrt_rom(std::uint32_t index) noexcept {
-    const auto mantissa = index & 0xFFu;
-    const std::uint64_t numerator = (index & 0x100u) != 0 ? 256u : 128u;
-    const auto radicand = ((std::uint64_t{1} << 34) * numerator) / (256u + mantissa);
-    const auto value = integer_sqrt(radicand);
-    return static_cast<std::uint16_t>(std::min<std::uint64_t>(
-        value > 65536u ? value - 65536u : 0u, 0xFFFFu));
+    return ReciprocalSqrtRom[index & 0x1FFu];
 }
 
 std::uint32_t calculate_divide_result(std::uint32_t input, bool square_root) noexcept {
