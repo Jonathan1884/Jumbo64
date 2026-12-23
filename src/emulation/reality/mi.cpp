@@ -35,12 +35,21 @@ void MipsInterface::write8(std::uint32_t offset, std::uint8_t value) {
     const auto shift = static_cast<unsigned>((3u - (offset & 3u)) * 8u);
     const auto lane_mask = 0xFFu << shift;
     switch (aligned) {
-    case ModeOffset:
-        // The mode block is retained as a register latch for now. Individual
-        // INIT/EBUS command semantics will be added with RCP boot sequencing.
-        mode_ = (mode_ & ~lane_mask) | (static_cast<std::uint32_t>(value) << shift);
-        mode_ &= 0x000007FFu;
+    case ModeOffset: {
+        const auto commands = static_cast<std::uint32_t>(value) << shift;
+        // INIT_LENGTH is a normal seven-bit field; the other fields are
+        // write-one clear/set commands rather than ordinary writable bits.
+        if ((offset & 3u) == 3u)
+            mode_ = (mode_ & ~0x7Fu) | (value & 0x7Fu);
+        if (commands & (1u << 7))  mode_ &= ~(1u << 7); // Clear INIT_MODE.
+        if (commands & (1u << 8))  mode_ |=  (1u << 7); // Set INIT_MODE.
+        if (commands & (1u << 9))  mode_ &= ~(1u << 8); // Clear EBUS_TEST_MODE.
+        if (commands & (1u << 10)) mode_ |=  (1u << 8); // Set EBUS_TEST_MODE.
+        if (commands & (1u << 11)) set_interrupt(Interrupt::DisplayProcessor, false);
+        if (commands & (1u << 12)) mode_ &= ~(1u << 9); // Clear RDRAM_REG_MODE.
+        if (commands & (1u << 13)) mode_ |=  (1u << 9); // Set RDRAM_REG_MODE.
         break;
+    }
     case MaskOffset: {
         const auto commands = static_cast<std::uint32_t>(value) << shift;
         for (unsigned bit = 0; bit < 6; ++bit) {
