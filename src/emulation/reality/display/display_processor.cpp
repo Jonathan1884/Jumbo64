@@ -109,6 +109,11 @@ void DisplayProcessor::process_commands() {
             const bool shade = (opcode & 4u) != 0;
             const bool texture = (opcode & 2u) != 0;
             bytes = 32u + (shade ? 64u : 0u) + (texture ? 64u : 0u) + ((opcode & 1u) ? 16u : 0u);
+        } else if (opcode == 0x24u || opcode == 0x25u) {
+            // Texture rectangles carry a second 64-bit word containing S/T
+            // and their derivatives. Consuming only the first word would
+            // desynchronize every command that follows the rectangle.
+            bytes = 16u;
         }
         current_ += bytes;
     }
