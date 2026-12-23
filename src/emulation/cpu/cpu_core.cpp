@@ -248,6 +248,18 @@ bool Cpu::step() {
     if (halted_)
         return false;
 
+    // In 32-bit addressing modes, canonicalize a zero-extended address with
+    // bit 31 set to the required 64-bit sign-extended form.
+    if (!cp0_.is_64bit_addressing_enabled()) {
+        const auto canonicalize = [](std::uint64_t address) noexcept {
+            return (address >> 32) == 0 && (address & 0x80000000ull) != 0
+                ? sign_extend32(static_cast<std::uint32_t>(address)) : address;
+        };
+        pc_ = canonicalize(pc_);
+        next_pc_ = canonicalize(next_pc_);
+        delay_slot_pc_ = canonicalize(delay_slot_pc_);
+    }
+
     const auto instruction_pc = pc_;
     current_instruction_pc_ = instruction_pc;
     current_delay_slot_ = next_is_delay_slot_;
@@ -289,10 +301,8 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     const auto lhs = reg(rs);
     const auto rhs = reg(rt);
     auto effective = lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm));
-    const auto address_status = cp0_.status();
-    const bool user_32bit_data = (address_status & ((1ull << 1) | (1ull << 2))) == 0 &&
-        ((address_status >> 3) & 3u) == 2u && (address_status & (1ull << 5)) == 0;
-    if (user_32bit_data)
+    if (!cp0_.is_64bit_addressing_enabled() && (effective >> 32) == 0 &&
+        (effective & 0x80000000ull) != 0)
         effective = sign_extend32(static_cast<std::uint32_t>(effective));
 
     const bool control_transfer =
