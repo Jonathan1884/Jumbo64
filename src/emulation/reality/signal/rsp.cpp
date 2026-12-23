@@ -74,14 +74,17 @@ std::uint32_t Rsp::fetch32(std::uint16_t address) const noexcept {
            static_cast<std::uint32_t>(imem_[(a + 3u) & 0x0FFFu]);
 }
 std::uint32_t Rsp::read32_dmem(std::uint32_t address) const noexcept {
-    const auto a = address & 0x0FFCu;
+    // Unlike the main VR4300, the RSP local-memory port permits unaligned
+    // scalar accesses. Address wrapping is performed per byte at the 4 KiB
+    // DMEM boundary rather than silently aligning the access down.
+    const auto a = address & 0x0FFFu;
     return (static_cast<std::uint32_t>(dmem_[a]) << 24) |
            (static_cast<std::uint32_t>(dmem_[(a + 1u) & 0x0FFFu]) << 16) |
            (static_cast<std::uint32_t>(dmem_[(a + 2u) & 0x0FFFu]) << 8) |
            static_cast<std::uint32_t>(dmem_[(a + 3u) & 0x0FFFu]);
 }
 void Rsp::write32_dmem(std::uint32_t address, std::uint32_t value) noexcept {
-    const auto a = address & 0x0FFCu;
+    const auto a = address & 0x0FFFu;
     dmem_[a] = static_cast<std::uint8_t>(value >> 24);
     dmem_[(a + 1u) & 0x0FFFu] = static_cast<std::uint8_t>(value >> 16);
     dmem_[(a + 2u) & 0x0FFFu] = static_cast<std::uint8_t>(value >> 8);
@@ -329,7 +332,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
     };
     const auto clamp_unsigned = [](std::int64_t value) {
         if (value < 0) return static_cast<std::uint16_t>(0);
-        if (value > 32767) return static_cast<std::uint16_t>(0xFFFF);
+        if (value > 65535) return static_cast<std::uint16_t>(0xFFFF);
         return static_cast<std::uint16_t>(value);
     };
     const auto clamp_unsigned_low32 = [](std::int64_t value) {
@@ -452,7 +455,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
             if (function == 0x20u) choose_vs = sl < sr || (equal && vco_hi && vco_lo);
             else if (function == 0x21u) choose_vs = equal && !vco_hi;
             else if (function == 0x22u) choose_vs = !equal || vco_hi;
-            else choose_vs = sl > sr || (equal && !(vco_hi && vco_lo));
+            else choose_vs = sl > sr || (equal && !(vco_hi || vco_lo));
             if (choose_vs) new_vcc |= static_cast<std::uint16_t>(1u << lane);
             result = choose_vs ? lhs : rhs;
             accumulator_[lane] = wrap48(result);
