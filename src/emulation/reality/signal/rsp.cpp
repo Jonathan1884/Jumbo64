@@ -482,6 +482,14 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         return;
     }
 
+    if (function == 0x33u) { // VMOV: element selects VT, VS selects the VD lane.
+        if (element > 7u || vs > 7u) { unsupported(); return; }
+        vr_[vd][vs] = vr_[vt][element];
+        return;
+    }
+    if (function == 0x37u) // VNOP.
+        return;
+
     std::uint16_t new_vco = 0;
     std::uint16_t new_vcc = 0;
     std::uint8_t new_vce = 0;
