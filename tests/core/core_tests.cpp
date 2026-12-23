@@ -271,6 +271,24 @@ int main() {
     CHECK(vector_rsp.vco() == 0xA55Au);
 
 
+
+    // RSP REGIMM link variants write the return address only when taken.
+    Rsp branch_link_rsp;
+    branch_link_rsp.reset();
+    const auto rsp_bltzal = (0x01u << 26) | (1u << 21) | (16u << 16) | 1u;
+    branch_link_rsp.write_imem(0, static_cast<std::uint8_t>(rsp_bltzal >> 24));
+    branch_link_rsp.write_imem(1, static_cast<std::uint8_t>(rsp_bltzal >> 16));
+    branch_link_rsp.write_imem(2, static_cast<std::uint8_t>(rsp_bltzal >> 8));
+    branch_link_rsp.write_imem(3, static_cast<std::uint8_t>(rsp_bltzal));
+    branch_link_rsp.set_reg(1, 0xFFFFFFFFu);
+    branch_link_rsp.set_pc(0);
+    branch_link_rsp.set_halted(false);
+    CHECK(branch_link_rsp.run(1) == 1u);
+    CHECK(branch_link_rsp.reg(31) == 8u);
+    CHECK(branch_link_rsp.pc() == 4u); // Delay slot remains in place.
+    CHECK(branch_link_rsp.run(1) == 1u);
+    CHECK(branch_link_rsp.pc() == 8u);
+
     // RSP LQV/LRV and SQV/SRV combine into complete 128-bit transfers
     // without wrapping bytes inside the vector register.
     const auto run_vector_memory = [&](bool load, std::uint8_t subop, std::uint32_t address,
