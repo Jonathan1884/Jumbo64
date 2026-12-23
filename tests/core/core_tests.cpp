@@ -1007,6 +1007,36 @@ int main() {
     pif_console.reset();
     CHECK(pif_console.bus().read8(0x1FC007C0u) == 0u);
 
+
+    // SI DMA moves exactly 64 bytes between RDRAM and PIF RAM and raises
+    // the Serial interrupt when the transfer completes.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        pif_console.bus().write8(0x00002000u + i, static_cast<std::uint8_t>(i ^ 0x5Au));
+    pif_console.bus().write32(0x04800000u, 0x00002000u); // SI_DRAM_ADDR.
+    pif_console.bus().write32(0x04800010u, SerialInterface::PifRamAddress); // DRAM -> PIF.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        CHECK(pif_console.io().ram(static_cast<std::uint8_t>(i)) == static_cast<std::uint8_t>(i ^ 0x5Au));
+    CHECK((pif_console.si().status() & 0x1000u) != 0);
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) != 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u); // Clear SI interrupt.
+    CHECK((pif_console.si().status() & 0x1000u) == 0);
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) == 0);
+
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        pif_console.bus().write8(0x1FC007C0u + i, static_cast<std::uint8_t>(0xA0u + i));
+    pif_console.bus().write32(0x04800000u, 0x00002100u);
+    pif_console.bus().write32(0x04800004u, SerialInterface::PifRamAddress); // PIF -> DRAM.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        CHECK(pif_console.bus().read8(0x00002100u + i) == static_cast<std::uint8_t>(0xA0u + i));
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) != 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u);
+
+    pif_console.bus().write32(0x04800004u, 0x1FC00000u); // Invalid PIF address.
+    CHECK((pif_console.si().status() & (1u << 3)) != 0);
+    pif_console.bus().write32(0x04800018u, 1u << 3); // Clear DMA error.
+    CHECK((pif_console.si().status() & (1u << 3)) == 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
