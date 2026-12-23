@@ -91,8 +91,8 @@ void Rsp::reset() noexcept {
     gpr_ready_cycle_.fill(0);
     vector_ready_cycle_.fill(0);
     accumulator_ready_cycle_ = divider_ready_cycle_ = flags_ready_cycle_ = 0;
-    last_load_cycle_ = 0;
-    has_last_load_ = branch_bubble_pending_ = false;
+    last_load_cycle_ = previous_load_cycle_ = 0;
+    has_last_load_ = has_previous_load_ = branch_bubble_pending_ = false;
     cycles_ = stall_cycles_ = 0;
     div_in_ = div_out_ = 0;
     div_input_pending_ = false;
@@ -317,7 +317,9 @@ bool Rsp::step() {
     }
     // Mary Jo's RSP pipeline rule: a load followed by a store two issue
     // cycles later inserts one bubble. COP0/COP2 moves count as both.
-    if (is_memory_store && has_last_load_ && last_load_cycle_ + 2u == cycles_) {
+    if (is_memory_store &&
+        ((has_last_load_ && last_load_cycle_ + 2u == cycles_) ||
+         (has_previous_load_ && previous_load_cycle_ + 2u == cycles_))) {
         ++cycles_;
         ++stall_cycles_;
     }
@@ -352,6 +354,8 @@ bool Rsp::step() {
     if (writes_vector_flags) flags_ready_cycle_ = cycles_ + vector_latency;
     if (writes_divider) divider_ready_cycle_ = cycles_ + 4u;
     if (is_memory_load) {
+        previous_load_cycle_ = last_load_cycle_;
+        has_previous_load_ = has_last_load_;
         last_load_cycle_ = cycles_;
         has_last_load_ = true;
     }
