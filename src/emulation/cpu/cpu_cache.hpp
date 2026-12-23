@@ -28,12 +28,16 @@ public:
     void operate(std::uint8_t operation, std::uint32_t physical_address, std::uint32_t* tag_lo = nullptr) noexcept;
 
 private:
-    static constexpr std::size_t LineSize = 16;
-    static constexpr std::size_t InstructionLines = 1024;
+    // VR4300: 16 KiB I-cache with 32-byte lines; 8 KiB D-cache
+    // with 16-byte lines. The storage uses the larger I-cache line size.
+    static constexpr std::size_t InstructionLineSize = 32;
+    static constexpr std::size_t DataLineSize = 16;
+    static constexpr std::size_t InstructionLines = 512;
     static constexpr std::size_t DataLines = 512;
+    static constexpr std::size_t MaximumLineSize = InstructionLineSize;
 
     struct Line {
-        std::array<std::uint8_t, LineSize> bytes{};
+        std::array<std::uint8_t, MaximumLineSize> bytes{};
         std::uint32_t tag{0};
         bool valid{false};
         bool dirty{false};
@@ -46,14 +50,14 @@ private:
     bool isolate_instruction_{false};
 
     template<std::size_t N>
-    [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address, bool fill);
-    void writeback(Line& item) noexcept;
+    [[nodiscard]] Line& line(std::array<Line, N>& cache, std::uint32_t address, bool fill, bool instruction_cache);
+    void writeback(Line& item, std::size_t line_size) noexcept;
     [[nodiscard]] std::uint32_t load_tag(bool instruction_cache, std::uint32_t address) const noexcept;
     void store_tag(bool instruction_cache, std::uint32_t address, std::uint32_t tag_lo) noexcept;
     template<std::size_t N>
-    void invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
+    void invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first, bool instruction_cache) noexcept;
     template<std::size_t N>
-    void index_invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first) noexcept;
+    void index_invalidate(std::array<Line, N>& cache, std::uint32_t address, bool writeback_first, bool instruction_cache) noexcept;
     [[nodiscard]] std::uint8_t read_instruction_byte(std::uint32_t address);
 };
 
