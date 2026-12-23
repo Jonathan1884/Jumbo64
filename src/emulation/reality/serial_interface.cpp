@@ -1,5 +1,7 @@
 #include "serial_interface.hpp"
 
+#include <utility>
+
 namespace jumbo64::emulation {
 namespace {
 constexpr std::uint32_t DramAddressOffset = 0x00;
