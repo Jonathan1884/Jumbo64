@@ -50,8 +50,9 @@ void CpuRegisters::advance_master_ticks(std::uint64_t ticks) noexcept {
     const auto cycles = random_total / 2u;
     random_master_phase_ = static_cast<std::uint8_t>(random_total % 2u);
     const auto wired = static_cast<std::uint32_t>(cp0_[6] & 31u);
-    for (std::uint64_t i = 0; i < cycles; ++i)
-        random_ = random_ <= wired ? 31u : random_ - 1u;
+    const auto period = static_cast<std::uint64_t>(32u - wired);
+    const auto position = random_ > wired ? (31u - random_) : (period - 1u);
+    random_ = static_cast<std::uint32_t>(31u - ((position + (cycles % period)) % period));
 }
 
 bool CpuRegisters::data_is_little_endian() const noexcept {

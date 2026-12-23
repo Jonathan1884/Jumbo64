@@ -1020,6 +1020,24 @@ int main() {
     CHECK(cpu.step());
     CHECK(cpu.reg(2) == 0x44332211u);
 
+    // CP0 Count is driven by the actual shared master clock, not by
+    // interpreter instruction count: advancing time while the CPU is idle
+    // still advances Count and can assert the Compare interrupt.
+    N64 clock_console;
+    clock_console.cpu().cp0().write(9, 0u);
+    clock_console.cpu().cp0().write(11, 2u);
+    clock_console.scheduler().run_until(8u); // Four CPU cycles, two Count ticks.
+    CHECK(clock_console.cpu().cp0().read(9) == 2u);
+    CHECK((clock_console.cpu().cp0().cause() & (1ull << 15)) != 0u);
+    clock_console.reset();
+    clock_console.bus().write32(0x00001000u, 0u);
+    clock_console.cpu().cp0().write(9, 0u);
+    clock_console.cpu().set_pc(0xFFFFFFFF80001000ull);
+    CHECK(clock_console.cpu().step());
+    CHECK(clock_console.cpu().step());
+    CHECK(clock_console.scheduler().now() == 4u);
+    CHECK(clock_console.cpu().cp0().read(9) == 1u);
+
     // Context only accepts PTEBase writes; BadVPN2 is updated by BadVAddr.
     cpu.cp0().write(4, 0xFF800000u);
     cpu.cp0().set_bad_vaddr(0x12345000u);
