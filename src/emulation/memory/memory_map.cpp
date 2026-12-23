@@ -15,6 +15,9 @@ void MemoryMap::map_device(std::uint32_t start, std::uint32_t size,
     const auto end = static_cast<std::uint64_t>(start) + size;
     if (end > (static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 1))
         throw std::invalid_argument("MemoryMap: address region overflows the 32-bit address space");
+    const auto device_end = static_cast<std::uint64_t>(device_offset) + size;
+    if (device_end > (static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 1))
+        throw std::invalid_argument("MemoryMap: device offset range overflows the 32-bit address space");
 
     for (const auto& region : regions_) {
         const auto other_end = static_cast<std::uint64_t>(region.start) + region.size;
@@ -29,21 +32,23 @@ void MemoryMap::map_device(std::uint32_t start, std::uint32_t size,
 }
 
 const MemoryMap::Region* MemoryMap::find_region(std::uint32_t address) const noexcept {
-    for (const auto& region : regions_) {
-        if (address >= region.start &&
-            static_cast<std::uint64_t>(address) < static_cast<std::uint64_t>(region.start) + region.size)
-            return &region;
-    }
-    return nullptr;
+    const auto it = std::upper_bound(regions_.begin(), regions_.end(), address,
+        [](std::uint32_t value, const Region& region) { return value < region.start; });
+    if (it == regions_.begin())
+        return nullptr;
+    const auto& candidate = *std::prev(it);
+    return static_cast<std::uint64_t>(address) <
+        static_cast<std::uint64_t>(candidate.start) + candidate.size ? &candidate : nullptr;
 }
 
 MemoryMap::Region* MemoryMap::find_region(std::uint32_t address) noexcept {
-    for (auto& region : regions_) {
-        if (address >= region.start &&
-            static_cast<std::uint64_t>(address) < static_cast<std::uint64_t>(region.start) + region.size)
-            return &region;
-    }
-    return nullptr;
+    const auto it = std::upper_bound(regions_.begin(), regions_.end(), address,
+        [](std::uint32_t value, const Region& region) { return value < region.start; });
+    if (it == regions_.begin())
+        return nullptr;
+    auto& candidate = *std::prev(it);
+    return static_cast<std::uint64_t>(address) <
+        static_cast<std::uint64_t>(candidate.start) + candidate.size ? &candidate : nullptr;
 }
 
 std::uint8_t MemoryMap::read8(std::uint32_t address) {
