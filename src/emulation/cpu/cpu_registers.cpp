@@ -23,21 +23,43 @@ void CpuRegisters::reset() noexcept {
     cp0_[16] = 0x7006E463u; // Config: 1:1.5 clock, big-endian, K0=3.
     cp0_[1] = 31;
     random_ = 31;
-    count_phase_ = false;
+    count_master_phase_ = 0;
+    random_master_phase_ = 0;
     exception_in_delay_slot_ = false;
 }
 
 void CpuRegisters::tick() noexcept {
-    // R4300 Count is clocked at half the CPU clock. Keep Random on its
-    // independent per-cycle countdown.
-    count_phase_ = !count_phase_;
-    if (!count_phase_) {
-        cp0_[9] = static_cast<std::uint32_t>(cp0_[9] + 1u);
-        if (cp0_[9] == static_cast<std::uint32_t>(cp0_[11]))
-            cp0_[13] |= 1ull << 15;
+    // Legacy helper: one PClock cycle equals two shared master ticks.
+    advance_master_ticks(2);
+}
+
+void CpuRegisters::advance_master_ticks(std::uint64_t ticks) noexcept {
+    // Count is clocked at PClock/2: one increment per four master ticks.
+    const auto count_total = static_cast<std::uint64_t>(count_master_phase_) + ticks;
+    const auto increments = count_total / 4u;
+    count_master_phase_ = static_cast<std::uint8_t>(count_total % 4u);
+    if (increments != 0) {
+        const auto old_count = static_cast<std::uint32_t>(cp0_[9]);
+        cp0_[9] = static_cast<std::uint32_t>(old_count + increments);
+        const auto distance = static_cast<std::uint32_t>(cp0_[11]) - old_count;
+        const auto until_compare = distance == 0 ? (1ull << 32) : distance;
+        if (increments >= until_compare) cp0_[13] |= 1ull << 15;
     }
+    // Random advances once per PClock cycle.
+    const auto random_total = static_cast<std::uint64_t>(random_master_phase_) + ticks;
+    const auto cycles = random_total / 2u;
+    random_master_phase_ = static_cast<std::uint8_t>(random_total % 2u);
     const auto wired = static_cast<std::uint32_t>(cp0_[6] & 31u);
-    random_ = random_ <= wired ? 31u : random_ - 1u;
+    for (std::uint64_t i = 0; i < cycles; ++i)
+        random_ = random_ <= wired ? 31u : random_ - 1u;
+}
+
+bool CpuRegisters::data_is_little_endian() const noexcept {
+    const bool native_little = (cp0_[16] & (1ull << 15)) == 0;
+    const bool reverse_user = (cp0_[12] & (1ull << 25)) != 0 &&
+        (cp0_[12] & ((1ull << 1) | (1ull << 2))) == 0 &&
+        ((cp0_[12] >> 3) & 3u) == 2u;
+    return native_little != reverse_user;
 }
 
 std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
@@ -55,7 +77,8 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
     case 9: // Count
         cp0_[9] = static_cast<std::uint32_t>(value);
-        count_phase_ = false;
+        count_master_phase_ = 0;
+        random_master_phase_ = 0;
         break;
     case 10: // EntryHi
         cp0_[10] = (value & 0xFFFFFFFFFFFFE000ull) | (value & 0xFFull);
@@ -104,55 +127,84 @@ void CpuRegisters::set_bad_vaddr(std::uint64_t value) noexcept {
 }
 
 CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access access) const noexcept {
-    // The R4300 implements 32-bit compatibility segments sign-extended into
-    // 64-bit GPRs. kseg0/kseg1 bypass the TLB; kuseg/ksseg/kseg3 use it.
+    constexpr std::uint64_t EXL = 1ull << 1, ERL = 1ull << 2;
+    constexpr std::uint64_t UX = 1ull << 5, SX = 1ull << 6, KX = 1ull << 7;
+    const auto status = cp0_[12];
+    const bool exception_level = (status & (EXL | ERL)) != 0;
+    const auto ksu = exception_level ? 0u : static_cast<unsigned>((status >> 3) & 3u);
+    if (ksu == 3u) return {Translation::AddressError, 0};
+    const bool user = ksu == 2u, supervisor = ksu == 1u, kernel = ksu == 0u;
+    const bool ux = (status & UX) != 0, sx = (status & SX) != 0, kx = (status & KX) != 0;
+
+    auto translate_tlb = [&](bool extended) -> Result {
+        const auto current_asid = asid();
+        for (const auto& entry : tlb_) {
+            const auto mask = (entry.page_mask & 0x01FFE000ull) | 0x1FFFull;
+            const auto vpn_mask = ~mask;
+            if ((address & vpn_mask) != (entry.entry_hi & vpn_mask)) continue;
+            if ((entry.entry_hi & 0xFFull) != current_asid &&
+                ((entry.entry_lo0 & EntryLoGlobal) == 0 || (entry.entry_lo1 & EntryLoGlobal) == 0)) continue;
+            const auto page_size = (mask + 1u) >> 1;
+            const bool odd = (address & page_size) != 0;
+            const auto lo = odd ? entry.entry_lo1 : entry.entry_lo0;
+            if ((lo & EntryLoValid) == 0) return {Translation::Invalid, 0, true, extended};
+            if (access == Access::Write && (lo & EntryLoDirty) == 0)
+                return {Translation::Modified, 0, true, extended};
+            const auto offset_mask = page_size - 1u;
+            auto pfn = (lo & EntryLoPfnMask) >> 6;
+            pfn &= ~((page_size >> 12) - 1u);
+            const auto physical = static_cast<std::uint32_t>((pfn << 12) | (address & offset_mask));
+            const auto cca = static_cast<std::uint8_t>((lo >> 3) & 7u);
+            return {Translation::Success, physical, cca != 2u, extended};
+        }
+        return {Translation::Miss, 0, true, extended};
+    };
+
+    // Compatibility segments: the canonical sign-extended 32-bit address
+    // space, plus zero-extended aliases retained for the N64 boot environment.
     const auto upper = address >> 32;
     const auto low = static_cast<std::uint32_t>(address);
-    const bool sign_extended_32 = upper == 0 || upper == 0xFFFFFFFFull;
-    if (sign_extended_32) {
+    if (upper == 0 || upper == 0xFFFFFFFFull) {
         const auto segment = low >> 29;
-        // User mode can access only kuseg. Supervisor mode can also access
-        // ksseg/kseg2, while kseg0/kseg1/kseg3 remain kernel-only.
-        // EXL/ERL force kernel privilege regardless of the saved KSU bits;
-        // otherwise an exception from user mode could not fetch its handler.
-        const bool exception_level = (cp0_[12] & ((1ull << 1) | (1ull << 2))) != 0;
-        const auto ksu = exception_level ? 0u : static_cast<unsigned>((cp0_[12] >> 3) & 3u);
-        if (ksu == 3u)
-            return {Translation::AddressError, 0}; // Reserved KSU encoding.
-        if (ksu == 2u && segment >= 4u)
-            return {Translation::AddressError, 0}; // User mode.
-        if (ksu == 1u && (segment == 4u || segment == 5u || segment == 7u))
-            return {Translation::AddressError, 0}; // Supervisor mode.
-        if (segment == 4u)
-            return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
-        if (segment == 5u)
-            return {Translation::Success, low & 0x1FFFFFFFu, false};
-    } else {
-        return {Translation::AddressError, 0};
+        if (user && segment >= 4u) return {Translation::AddressError, 0};
+        if (supervisor && (segment == 4u || segment == 5u || segment == 7u))
+            return {Translation::AddressError, 0};
+        if (segment == 4u && kernel) return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
+        if (segment == 5u && kernel) return {Translation::Success, low & 0x1FFFFFFFu, false};
+
+        // When 64-bit mode is enabled, zero-extended addresses above 2 GiB
+        // are interpreted as xuseg, not as compatibility KSEG aliases.
+        const bool zero_extended_high = upper == 0 && (low & 0x80000000u) != 0 &&
+            ((user && ux) || (supervisor && sx) || (kernel && kx));
+        if (!zero_extended_high) {
+            if (segment == 6u && user) return {Translation::AddressError, 0};
+            if (segment == 7u && !kernel) return {Translation::AddressError, 0};
+            if (segment < 4u || segment == 6u || segment == 7u) return translate_tlb(false);
+            return {Translation::AddressError, 0};
+        }
     }
 
-    const auto asid_value = asid();
-    for (const auto& entry : tlb_) {
-        const auto mask = (entry.page_mask & 0x01FFE000ull) | 0x1FFFull;
-        const auto vpn_mask = ~mask;
-        if ((address & vpn_mask) != (entry.entry_hi & vpn_mask)) continue;
-        if ((entry.entry_hi & 0xFFull) != asid_value &&
-            ((entry.entry_lo0 & EntryLoGlobal) == 0 || (entry.entry_lo1 & EntryLoGlobal) == 0)) continue;
-
-        const auto page_size = ((mask + 1u) >> 1);
-        const auto odd = (address & page_size) != 0;
-        const auto lo = odd ? entry.entry_lo1 : entry.entry_lo0;
-        if ((lo & EntryLoValid) == 0) return {Translation::Invalid, 0};
-        if (access == Access::Write && (lo & EntryLoDirty) == 0)
-            return {Translation::Modified, 0};
-        const auto offset_mask = page_size - 1u;
-        auto pfn = (lo & EntryLoPfnMask) >> 6;
-        pfn &= ~((page_size >> 12) - 1u);
-        const auto physical = static_cast<std::uint32_t>((pfn << 12) | (address & offset_mask));
-        const auto cache_attribute = static_cast<std::uint8_t>((lo >> 3) & 7u);
-        return {Translation::Success, physical, cache_attribute != 2u};
+    // MIPS64 extended segments (SEGBITS=40): xuseg, xsseg, xkphys, xkseg.
+    if ((address >> 40) == 0) {
+        if (!ux) return {Translation::AddressError, 0};
+        return translate_tlb(true); // xuseg
     }
-    return {Translation::Miss, 0};
+    if ((address & 0xFFFFFF0000000000ull) == 0x4000000000000000ull) {
+        if (user || (supervisor && !sx) || (kernel && !kx)) return {Translation::AddressError, 0};
+        return translate_tlb(true); // xsseg
+    }
+    if ((address >> 62) == 2u) {
+        if (!kernel || !kx) return {Translation::AddressError, 0};
+        const auto pa = address & 0x0000000FFFFFFFFFull;
+        if ((pa >> 32) != 0) return {Translation::AddressError, 0};
+        const auto cca = static_cast<std::uint8_t>((address >> 59) & 7u);
+        return {Translation::Success, static_cast<std::uint32_t>(pa), cca != 2u, true}; // xkphys
+    }
+    if ((address & 0xFFFFFF0000000000ull) == 0xC000000000000000ull) {
+        if (!kernel || !kx) return {Translation::AddressError, 0};
+        return translate_tlb(true); // xkseg
+    }
+    return {Translation::AddressError, 0};
 }
 
 void CpuRegisters::enter_exception(std::uint8_t code, std::uint64_t fault_pc,

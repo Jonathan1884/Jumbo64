@@ -15,12 +15,16 @@ public:
         Translation status{Translation::Success};
         std::uint32_t physical_address{0};
         bool cacheable{true};
+        bool extended_address{false};
     };
 
     static constexpr std::size_t TlbEntryCount = 32;
 
     void reset() noexcept;
     void tick() noexcept;
+    void advance_master_ticks(std::uint64_t ticks) noexcept;
+    [[nodiscard]] bool data_is_little_endian() const noexcept;
+    [[nodiscard]] bool instruction_is_little_endian() const noexcept { return (cp0_[16] & (1ull << 15)) == 0; }
     [[nodiscard]] std::uint64_t read(std::uint8_t index) const noexcept;
     void write(std::uint8_t index, std::uint64_t value) noexcept;
     [[nodiscard]] Result translate(std::uint64_t virtual_address, Access access) const noexcept;
@@ -59,7 +63,8 @@ private:
     std::array<std::uint64_t, 32> cp0_{};
     std::array<TlbEntry, TlbEntryCount> tlb_{};
     std::uint32_t random_{31};
-    bool count_phase_{false};
+    std::uint8_t count_master_phase_{0};
+    std::uint8_t random_master_phase_{0};
     bool exception_in_delay_slot_{false};
 
     void write_tlb(std::size_t index) noexcept;
