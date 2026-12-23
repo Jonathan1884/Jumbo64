@@ -90,7 +90,7 @@ void Rsp::reset() noexcept {
     unsupported_instruction_ = false;
     gpr_ready_cycle_.fill(0);
     vector_ready_cycle_.fill(0);
-    accumulator_ready_cycle_ = divider_ready_cycle_ = 0;
+    accumulator_ready_cycle_ = divider_ready_cycle_ = flags_ready_cycle_ = 0;
     cycles_ = stall_cycles_ = 0;
     div_in_ = div_out_ = 0;
     div_input_pending_ = false;
@@ -192,6 +192,8 @@ bool Rsp::step() {
     std::uint64_t vector_latency = 4;
     bool reads_accumulator = false;
     bool writes_accumulator = false;
+    bool reads_vector_flags = false;
+    bool writes_vector_flags = false;
     bool reads_divider_output = false;
     bool writes_divider = false;
 
@@ -243,6 +245,7 @@ bool Rsp::step() {
                 vector_latency = 2;
             } else if (rs == 6u) {
                 use_scalar(rt);
+                writes_vector_flags = true;
             }
         } else if (function >= 0x30u && function <= 0x36u) {
             use_vector(rt);
@@ -253,15 +256,20 @@ bool Rsp::step() {
                              function == 0x34u || function == 0x35u;
             reads_divider_output = function == 0x32u || function == 0x36u;
         } else if (function != 0x37u) {
-            if (function != 0x1Du) {
+            if (function != 0x1Du && function != 0x0Bu) use_vector(rt);
+            if (function != 0x1Du && function != 0x0Bu &&
+                function != 0x02u && function != 0x0Au)
                 use_vector(rd);
-                use_vector(rt);
-            }
             vector_destination = vd;
             writes_accumulator = function != 0x1Du;
             reads_accumulator = function == 0x08u || function == 0x09u ||
                 function == 0x02u || function == 0x0Au || function == 0x0Bu ||
                 (function >= 0x0Cu && function <= 0x0Fu) || function == 0x1Du;
+            reads_vector_flags = function == 0x10u || function == 0x11u ||
+                (function >= 0x20u && function <= 0x24u) || function == 0x27u;
+            writes_vector_flags = function == 0x10u || function == 0x11u ||
+                (function >= 0x14u && function <= 0x15u) ||
+                (function >= 0x20u && function <= 0x26u);
         }
         break;
     case 0x20: case 0x21: case 0x23: case 0x24: case 0x25:
@@ -282,6 +290,7 @@ bool Rsp::step() {
     for (std::size_t i = 0; i < vector_sources.size(); ++i)
         if (vector_sources[i]) ready_cycle = std::max(ready_cycle, vector_ready_cycle_[i]);
     if (reads_accumulator) ready_cycle = std::max(ready_cycle, accumulator_ready_cycle_);
+    if (reads_vector_flags) ready_cycle = std::max(ready_cycle, flags_ready_cycle_);
     if (reads_divider_output) ready_cycle = std::max(ready_cycle, divider_ready_cycle_);
     if (ready_cycle > cycles_) {
         const auto stalled = ready_cycle - cycles_;
@@ -298,6 +307,7 @@ bool Rsp::step() {
     if (vector_destination >= 0 && vector_destination < 32)
         vector_ready_cycle_[static_cast<std::size_t>(vector_destination)] = cycles_ + vector_latency;
     if (writes_accumulator) accumulator_ready_cycle_ = cycles_ + vector_latency;
+    if (writes_vector_flags) flags_ready_cycle_ = cycles_ + vector_latency;
     if (writes_divider) divider_ready_cycle_ = cycles_ + 8u;
     ++cycles_;
     return !halted_;
