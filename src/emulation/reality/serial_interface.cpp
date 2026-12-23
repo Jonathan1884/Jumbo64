@@ -21,7 +21,6 @@ void SerialInterface::reset() noexcept {
     pif_read_address_ = PifRamAddress;
     pif_write_address_ = PifRamAddress;
     status_ = 0;
-    for (auto& latch : write_latches_) latch = 0;
     set_interrupt(false);
 }
 
@@ -48,11 +47,17 @@ void SerialInterface::write8(std::uint32_t offset, std::uint8_t value) {
     const auto index = static_cast<std::uint8_t>(offset >> 2);
     const auto lane = offset & 3u;
     const auto shift = (3u - lane) * 8u;
+    if (index == 6u) {
+        // SI_STATUS uses write-one-to-clear bits. Process the addressed byte
+        // directly so stale bits from an earlier partial write cannot linger.
+        write_register(index, static_cast<std::uint32_t>(value) << shift);
+        return;
+    }
     const auto mask = 0xFFu << shift;
-    auto& latch = write_latches_[index];
-    latch = (latch & ~mask) | (static_cast<std::uint32_t>(value) << shift);
+    auto merged = read_register(index);
+    merged = (merged & ~mask) | (static_cast<std::uint32_t>(value) << shift);
     if (lane == 3u)
-        write_register(index, latch);
+        write_register(index, merged);
 }
 
 void SerialInterface::write_register(std::uint8_t index, std::uint32_t value) {
