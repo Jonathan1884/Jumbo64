@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: jumbo64-core-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core:
     name: Core tests (${{ matrix.os }})
