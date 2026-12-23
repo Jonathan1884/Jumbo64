@@ -262,6 +262,15 @@ int main() {
     CHECK(execute_vector(0x02, 0, 2, 1, 3)); // VRNDP.
     CHECK(execute_vector(0x0A, 0, 2, 1, 3)); // VRNDN.
 
+    // VRNDP adds VT when ACC is nonnegative, including the zero case.
+    for (unsigned lane = 0; lane < 8; ++lane) {
+        vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), 0x0080u);
+        vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane), 0x0080u);
+    }
+    CHECK(execute_vector(0x04)); // VMUDL clears ACC to zero for these inputs.
+    CHECK(execute_vector(0x02, 0, 2, 1, 3)); // VRNDP must add at ACC == 0.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x0080u);
+
     // VLT/VEQ/VNE/VGE select VS or VT and update only VCC_LO.
     const std::uint16_t left_values[8] = {1u, 5u, 7u, 9u, 0xFFFFu, 0u, 10u, 4u};
     const std::uint16_t right_values[8] = {2u, 5u, 6u, 9u, 1u, 1u, 9u, 5u};
