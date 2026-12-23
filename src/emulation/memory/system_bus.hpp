@@ -8,9 +8,8 @@ namespace jumbo64::emulation {
 
 class MemoryMap;
 
-// Big-endian, byte-addressed physical bus. Device accesses are resolved by
-// MemoryMap. Unmapped reads currently return 0xFF; hardware-specific open-bus
-// behavior will be added with the individual register/device implementations.
+// Big-endian, byte-addressed physical bus. Unmapped reads return the matching
+// byte lane from the last 32-bit bus value, preserving open-bus behavior.
 class SystemBus {
 public:
     using WriteObserver = void (*)(void*, std::uint32_t) noexcept;
