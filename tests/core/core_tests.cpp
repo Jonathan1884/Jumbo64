@@ -357,8 +357,8 @@ int main() {
     load_store_timing_rsp.set_reg(2, 0xAABBCCDDu);
     const std::uint32_t load_store_program[] = {
         0x8C010000u, // LW r1,0(r0).
-        0x00000000u, // Independent delay instruction.
-        0xAC020004u  // SW r2,4(r0): one load/store bubble.
+        0x8C030000u, // LW r3,0(r0).
+        0xAC020004u  // SW r2,4(r0): two cycles after the first load.
     };
     for (unsigned i = 0; i < 3; ++i) {
         const auto instruction = load_store_program[i];
