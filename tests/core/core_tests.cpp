@@ -242,6 +242,42 @@ int main() {
     CHECK(vector_rsp.run(1) == 1u);
     CHECK(vector_rsp.vco() == 0xA55Au);
 
+
+    // RSP LQV/LRV and SQV/SRV combine into complete 128-bit transfers
+    // without wrapping bytes inside the vector register.
+    const auto run_vector_memory = [&](bool load, std::uint8_t subop, std::uint32_t address,
+                                       std::uint8_t element = 0) {
+        const auto instruction = ((load ? 0x32u : 0x3Au) << 26) | (1u << 21) |
+                                 (2u << 16) | (static_cast<std::uint32_t>(subop) << 11) |
+                                 (static_cast<std::uint32_t>(element) << 7);
+        vector_rsp.set_reg(1, address);
+        vector_rsp.write_imem(0, static_cast<std::uint8_t>(instruction >> 24));
+        vector_rsp.write_imem(1, static_cast<std::uint8_t>(instruction >> 16));
+        vector_rsp.write_imem(2, static_cast<std::uint8_t>(instruction >> 8));
+        vector_rsp.write_imem(3, static_cast<std::uint8_t>(instruction));
+        vector_rsp.set_pc(0);
+        vector_rsp.set_halted(false);
+        return vector_rsp.run(1) == 1u;
+    };
+    for (unsigned i = 0; i < 8; ++i) {
+        vector_rsp.write_dmem(static_cast<std::uint16_t>(0x28u + i), static_cast<std::uint8_t>(0xA0u + i));
+        vector_rsp.write_dmem(static_cast<std::uint16_t>(0x30u + i), static_cast<std::uint8_t>(0xB0u + i));
+    }
+    CHECK(run_vector_memory(true, 4, 0x28u)); // LQV: first aligned-boundary segment.
+    CHECK(run_vector_memory(true, 5, 0x38u)); // LRV: remaining segment.
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(vector_rsp.vector_element(2, static_cast<std::uint8_t>(i)) ==
+              static_cast<std::uint16_t>(((0xA0u + i * 2u) << 8) | (0xA1u + i * 2u)));
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(vector_rsp.vector_element(2, static_cast<std::uint8_t>(i + 4u)) ==
+              static_cast<std::uint16_t>(((0xB0u + i * 2u) << 8) | (0xB1u + i * 2u)));
+    CHECK(run_vector_memory(false, 4, 0x48u)); // SQV.
+    CHECK(run_vector_memory(false, 5, 0x58u)); // SRV.
+    for (unsigned i = 0; i < 8; ++i) {
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x48u + i)) == static_cast<std::uint8_t>(0xA0u + i));
+        CHECK(vector_rsp.read_dmem(static_cast<std::uint16_t>(0x50u + i)) == static_cast<std::uint8_t>(0xB0u + i));
+    }
+
     // The RCP's MIPS Interface aggregates device interrupts onto CPU Cause.IP2.
     CHECK(bus.read32(0x04300004u) == MipsInterface::Version);
     bus.write32(0x0430000Cu, 1u << 11); // Set the VI interrupt mask.
