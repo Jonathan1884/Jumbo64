@@ -10,6 +10,68 @@ namespace {
 std::int32_t signed32(std::uint32_t value) noexcept {
     return std::bit_cast<std::int32_t>(value);
 }
+
+std::uint64_t integer_sqrt(std::uint64_t value) noexcept {
+    std::uint64_t result = 0;
+    std::uint64_t bit = std::uint64_t{1} << 62;
+    while (bit > value) bit >>= 2;
+    while (bit != 0) {
+        if (value >= result + bit) {
+            value -= result + bit;
+            result = (result >> 1) + bit;
+        } else {
+            result >>= 1;
+        }
+        bit >>= 2;
+    }
+    return result;
+}
+
+// The RSP's 512-entry reciprocal ROM is the integer sequence
+// floor(65536 * (512 - index) / (512 + index)).
+std::uint16_t reciprocal_rom(std::uint32_t index) noexcept {
+    const auto numerator = std::uint64_t{65536} * (512u - (index & 0x1FFu));
+    const auto value = numerator / (512u + (index & 0x1FFu));
+    return static_cast<std::uint16_t>(std::min<std::uint64_t>(value, 0xFFFFu));
+}
+
+// The reciprocal-square-root ROM has two 256-entry mantissa banks selected
+// by the normalized input exponent parity. Integer square root keeps the
+// generated ROM values deterministic across MSVC, GCC and Clang.
+std::uint16_t reciprocal_sqrt_rom(std::uint32_t index) noexcept {
+    const auto mantissa = index & 0xFFu;
+    const std::uint64_t numerator = (index & 0x100u) != 0 ? 256u : 128u;
+    const auto radicand = ((std::uint64_t{1} << 34) * numerator) / (256u + mantissa);
+    const auto value = integer_sqrt(radicand);
+    return static_cast<std::uint16_t>(std::min<std::uint64_t>(
+        value > 65536u ? value - 65536u : 0u, 0xFFFFu));
+}
+
+std::uint32_t calculate_divide_result(std::uint32_t input, bool square_root) noexcept {
+    const auto signed_input = std::bit_cast<std::int32_t>(input);
+    const bool negative = signed_input < 0;
+    const auto magnitude = negative ? (0u - input) : input;
+    if (magnitude == 0u) return 0x7FFFFFFFu;
+
+    const auto most_significant_bit = 31u - static_cast<unsigned>(std::countl_zero(magnitude));
+    const auto leading_zeroes = 31u - most_significant_bit;
+    const auto normalized = magnitude << leading_zeroes;
+
+    std::uint32_t table_value = 0;
+    unsigned output_shift = most_significant_bit;
+    if (!square_root) {
+        const auto index = (normalized >> 22) & 0x1FFu;
+        table_value = reciprocal_rom(index);
+    } else {
+        const auto index = ((normalized >> 22) & 0x1FEu) | 0x200u | (leading_zeroes & 1u);
+        table_value = reciprocal_sqrt_rom(index & 0x1FFu);
+        output_shift >>= 1;
+    }
+
+    auto result = (0x40000000u | (table_value << 14)) >> output_shift;
+    if (negative) result = ~result;
+    return result;
+}
 }
 
 void Rsp::reset() noexcept {
@@ -26,6 +88,12 @@ void Rsp::reset() noexcept {
     halted_ = true;
     broke_ = false;
     unsupported_instruction_ = false;
+    gpr_ready_cycle_.fill(0);
+    vector_ready_cycle_.fill(0);
+    accumulator_ready_cycle_ = divider_ready_cycle_ = 0;
+    cycles_ = stall_cycles_ = 0;
+    div_in_ = div_out_ = 0;
+    div_input_pending_ = false;
 }
 
 void Rsp::set_cop0_callbacks(Cop0Read read, Cop0Write write) {
@@ -44,13 +112,18 @@ std::uint32_t Rsp::reg(std::uint8_t index) const noexcept {
     return index == 0 || index >= 32 ? 0u : gpr_[index];
 }
 void Rsp::set_reg(std::uint8_t index, std::uint32_t value) noexcept {
-    if (index != 0 && index < 32) gpr_[index] = value;
+    if (index != 0 && index < 32) {
+        gpr_[index] = value;
+        gpr_ready_cycle_[index] = cycles_;
+    }
 }
 std::uint16_t Rsp::vector_element(std::uint8_t reg_index, std::uint8_t element) const noexcept {
     return vr_[reg_index & 31u][element & 7u];
 }
 void Rsp::set_vector_element(std::uint8_t reg_index, std::uint8_t element, std::uint16_t value) noexcept {
-    vr_[reg_index & 31u][element & 7u] = value;
+    const auto index = static_cast<std::uint8_t>(reg_index & 31u);
+    vr_[index][element & 7u] = value;
+    vector_ready_cycle_[index] = cycles_;
 }
 
 std::uint8_t Rsp::read_dmem(std::uint16_t address) const noexcept {
@@ -104,9 +177,125 @@ bool Rsp::step() {
     if (halted_) return false;
     const auto instruction_pc = pc_;
     const auto instruction = fetch32(instruction_pc);
+    const auto op = instruction >> 26;
+    const auto rs = static_cast<std::uint8_t>((instruction >> 21) & 31u);
+    const auto rt = static_cast<std::uint8_t>((instruction >> 16) & 31u);
+    const auto rd = static_cast<std::uint8_t>((instruction >> 11) & 31u);
+    const auto function = static_cast<std::uint8_t>(instruction & 63u);
+
+    std::array<bool, 32> scalar_sources{};
+    std::array<bool, 32> vector_sources{};
+    int scalar_destination = -1;
+    int vector_destination = -1;
+    std::uint64_t scalar_latency = 1;
+    std::uint64_t vector_latency = 4;
+    bool reads_accumulator = false;
+    bool writes_accumulator = false;
+    bool reads_divider_output = false;
+    bool writes_divider = false;
+
+    const auto use_scalar = [&scalar_sources](std::uint8_t index) {
+        if (index != 0u) scalar_sources[index] = true;
+    };
+    const auto use_vector = [&vector_sources](std::uint8_t index) {
+        vector_sources[index & 31u] = true;
+    };
+
+    switch (op) {
+    case 0x00:
+        switch (function) {
+        case 0x00: case 0x02: case 0x03: use_scalar(rt); scalar_destination = rd; break;
+        case 0x04: case 0x06: case 0x07: use_scalar(rs); use_scalar(rt); scalar_destination = rd; break;
+        case 0x08: use_scalar(rs); break;
+        case 0x09: use_scalar(rs); scalar_destination = rd; break;
+        case 0x10: case 0x12: scalar_destination = rd; break;
+        case 0x11: case 0x13: use_scalar(rs); break;
+        case 0x18: case 0x19: case 0x1A: case 0x1B: use_scalar(rs); use_scalar(rt); break;
+        case 0x0D: break;
+        default: use_scalar(rs); use_scalar(rt); scalar_destination = rd; break;
+        }
+        break;
+    case 0x01:
+        use_scalar(rs);
+        if (rt == 16u || rt == 17u) scalar_destination = 31;
+        break;
+    case 0x02: if (false) {} break;
+    case 0x03: scalar_destination = 31; break;
+    case 0x04: case 0x05: use_scalar(rs); use_scalar(rt); break;
+    case 0x06: case 0x07: use_scalar(rs); break;
+    case 0x08: case 0x09: case 0x0A: case 0x0B:
+    case 0x0C: case 0x0D: case 0x0E: case 0x0F:
+        use_scalar(rs); scalar_destination = rt; break;
+    case 0x10:
+        if (rs == 0u) { scalar_destination = rt; scalar_latency = 2; }
+        else if (rs == 4u) use_scalar(rt);
+        break;
+    case 0x12:
+        if (rs < 16u) {
+            if (rs == 0u || rs == 2u) {
+                use_vector(rd);
+                scalar_destination = rt;
+                scalar_latency = 2;
+            } else if (rs == 4u) {
+                use_scalar(rt);
+                vector_destination = rd;
+                vector_latency = 2;
+            } else if (rs == 6u) {
+                use_scalar(rt);
+            }
+        } else if (function >= 0x30u && function <= 0x36u) {
+            use_vector(rt);
+            vector_destination = rd;
+            vector_latency = (function == 0x33u) ? 1u : 8u;
+            writes_accumulator = function != 0x37u;
+            writes_divider = function != 0x33u;
+            reads_divider_output = function == 0x32u || function == 0x36u;
+        } else if (function != 0x37u) {
+            use_vector(rs & 31u);
+            use_vector(rt);
+            vector_destination = rd;
+            writes_accumulator = true;
+            reads_accumulator = function == 0x08u || function == 0x09u ||
+                function == 0x0Au || function == 0x0Bu ||
+                (function >= 0x0Cu && function <= 0x0Fu) || function == 0x1Du;
+        }
+        break;
+    case 0x20: case 0x21: case 0x23: case 0x24: case 0x25:
+        use_scalar(rs); scalar_destination = rt; scalar_latency = 2; break;
+    case 0x28: case 0x29: case 0x2B:
+        use_scalar(rs); use_scalar(rt); break;
+    case 0x32:
+        use_scalar(rs); vector_destination = rt; vector_latency = 2; break;
+    case 0x3A:
+        use_scalar(rs); use_vector(rt); break;
+    default:
+        break;
+    }
+
+    std::uint64_t ready_cycle = cycles_;
+    for (std::size_t i = 1; i < scalar_sources.size(); ++i)
+        if (scalar_sources[i]) ready_cycle = std::max(ready_cycle, gpr_ready_cycle_[i]);
+    for (std::size_t i = 0; i < vector_sources.size(); ++i)
+        if (vector_sources[i]) ready_cycle = std::max(ready_cycle, vector_ready_cycle_[i]);
+    if (reads_accumulator) ready_cycle = std::max(ready_cycle, accumulator_ready_cycle_);
+    if (reads_divider_output) ready_cycle = std::max(ready_cycle, divider_ready_cycle_);
+    if (ready_cycle > cycles_) {
+        const auto stalled = ready_cycle - cycles_;
+        stall_cycles_ += stalled;
+        cycles_ = ready_cycle;
+    }
+
     pc_ = next_pc_;
     next_pc_ = static_cast<std::uint16_t>((next_pc_ + 4u) & 0x0FFFu);
     execute(instruction, instruction_pc);
+
+    if (scalar_destination > 0 && scalar_destination < 32)
+        gpr_ready_cycle_[static_cast<std::size_t>(scalar_destination)] = cycles_ + scalar_latency;
+    if (vector_destination >= 0 && vector_destination < 32)
+        vector_ready_cycle_[static_cast<std::size_t>(vector_destination)] = cycles_ + vector_latency;
+    if (writes_accumulator) accumulator_ready_cycle_ = cycles_ + vector_latency;
+    if (writes_divider) divider_ready_cycle_ = cycles_ + 8u;
+    ++cycles_;
     return !halted_;
 }
 
