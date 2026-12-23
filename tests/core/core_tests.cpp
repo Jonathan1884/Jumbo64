@@ -1190,13 +1190,13 @@ int main() {
     // between 32-bit compatibility and 64-bit kernel addressing.
     N64 vector_console;
     auto& vector_cpu = vector_console.cpu();
-    vector_cpu.set_pc(0x00001000u); // KUSEG miss while BEV is set by reset.
+    vector_cpu.set_pc(0x00002000u); // KUSEG VPN not covered by reset's zeroed TLB entries.
     CHECK(vector_cpu.step());
     CHECK(vector_cpu.exception() == Cpu::Exception::TlbLoad);
     CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00200ull);
     vector_cpu.reset();
     vector_cpu.cp0().write(12, (1ull << 22) | (1ull << 7)); // BEV + KX.
-    vector_cpu.set_pc(0x00001000u);
+    vector_cpu.set_pc(0x00002000u);
     CHECK(vector_cpu.step());
     CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00280ull);
     vector_cpu.reset();
