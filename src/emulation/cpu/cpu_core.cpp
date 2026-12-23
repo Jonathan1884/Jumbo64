@@ -75,7 +75,6 @@ void Cpu::reset() noexcept {
     fault_pc_ = 0;
     bad_vaddr_ = 0;
     halted_ = false;
-    exception_raised_this_step_ = false;
 }
 
 std::uint64_t Cpu::reg(std::uint32_t index) const noexcept {
@@ -194,38 +193,36 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill)
         : (bev ? 0x380ull : 0x180ull);
     pc_ = base + vector_offset;
     next_pc_ = pc_ + 4u;
-    // An architectural exception redirects execution; it does not stop the
-    // processor. step() reports the event to the caller once, then subsequent
-    // calls can execute the handler at the selected exception vector.
-    exception_raised_this_step_ = true;
+    // Architectural exceptions redirect execution; they do not halt the
+    // processor. The caller can inspect exception_ while execution continues
+    // at the selected handler vector.
 }
 
 bool Cpu::step() {
     if (halted_)
         return false;
 
-    exception_raised_this_step_ = false;
     const auto instruction_pc = pc_;
     current_instruction_pc_ = instruction_pc;
     current_delay_slot_ = next_is_delay_slot_;
     next_is_delay_slot_ = false;
     if ((instruction_pc & 3u) != 0) {
         raise(Exception::AddressErrorFetch, instruction_pc);
-        return false;
+        return !halted_;
     }
     if (cp0_.interrupts_enabled() && (cp0_.cause() & cp0_.status() & 0xFF00ull) != 0) {
         raise(Exception::Interrupt);
-        return false;
+        return !halted_;
     }
     std::uint32_t physical{};
     bool cached = true;
-    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) return false;
+    if (!translate(instruction_pc, CpuRegisters::Access::Fetch, physical, &cached)) return !halted_;
     const auto instruction = cached ? cache_.fetch32(physical) : bus_.read32(physical);
     pc_ = next_pc_;
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
     cp0_.tick();
-    return !halted_ && !exception_raised_this_step_;
+    return !halted_;
 }
 
 void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
