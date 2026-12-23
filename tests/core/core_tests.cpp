@@ -917,8 +917,44 @@ int main() {
     CHECK(cpu.step());
     CHECK(cpu.step());
     CHECK(cpu.step());
+    CHECK(cpu.step());
+    CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::Interrupt);
-    CHECK(cpu.cp0().epc() == virtual_code_base + 8u);
+    CHECK(cpu.cp0().epc() == virtual_code_base + 16u);
+
+    // Count advances once per two CPU cycles, while Random advances each
+    // cycle. Writing Count resets the half-rate phase.
+    cpu.reset();
+    cpu.cp0().write(9, 10u);
+    cpu.cp0().tick();
+    CHECK(cpu.cp0().read(9) == 10u);
+    cpu.cp0().tick();
+    CHECK(cpu.cp0().read(9) == 11u);
+    cpu.cp0().write(9, 20u);
+    cpu.cp0().tick();
+    CHECK(cpu.cp0().read(9) == 20u);
+    cpu.cp0().tick();
+    CHECK(cpu.cp0().read(9) == 21u);
+
+    // Context only accepts PTEBase writes; BadVPN2 is updated by BadVAddr.
+    cpu.cp0().write(4, 0xFF800000u);
+    cpu.cp0().set_bad_vaddr(0x12345000u);
+    CHECK(cpu.cp0().read(4) == (0xFF800000u | ((0x12345000u >> 9) & 0x007FFFF0u)));
+    cpu.cp0().write(4, 0x0000000Fu);
+    CHECK((cpu.cp0().read(4) & 0xFu) == 0u);
+
+    // An unusable COP1 branch must not leak a phantom delay slot into the
+    // exception handler. A second exception there must have BD clear.
+    cpu.reset();
+    cpu.cp0().write(12, 0); // Kernel mode, BEV clear, CU1 disabled.
+    bus.write32(0x00001000u, 0x45000001u); // BC1F +1, raises Coprocessor Unusable.
+    bus.write32(0x00000180u, 0x0000000Cu); // SYSCALL at the general exception vector.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::SystemCall);
+    CHECK((cpu.cp0().cause() & (1ull << 31)) == 0u);
 
     // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
     cpu.reset();
