@@ -145,13 +145,17 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
 }
 
 void CpuRegisters::enter_exception(std::uint8_t code, std::uint64_t fault_pc,
-                                   bool in_delay_slot, std::uint64_t bad_vaddr) noexcept {
+                                   bool in_delay_slot, std::uint64_t bad_vaddr,
+                                   std::uint8_t coprocessor) noexcept {
     if (!exception_level()) {
         cp0_[14] = in_delay_slot ? fault_pc - 4u : fault_pc;
         if (in_delay_slot) cp0_[13] |= CauseBD;
         else cp0_[13] &= ~CauseBD;
     }
-    cp0_[13] = (cp0_[13] & ~CauseExcCodeMask) | ((static_cast<std::uint64_t>(code) & 0x1Fu) << 2);
+    constexpr std::uint64_t CauseCeMask = 3ull << 28;
+    cp0_[13] = (cp0_[13] & ~(CauseExcCodeMask | CauseCeMask)) |
+               ((static_cast<std::uint64_t>(code) & 0x1Fu) << 2) |
+               (code == 11u ? ((static_cast<std::uint64_t>(coprocessor) & 3u) << 28) : 0ull);
     cp0_[12] |= 2u;
     if (code >= 1u && code <= 5u) set_bad_vaddr(bad_vaddr);
     exception_in_delay_slot_ = in_delay_slot;
