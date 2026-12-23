@@ -863,12 +863,14 @@ int main() {
 
     // Compatibility-segment permissions and direct-mapped cache attributes.
     tlb_validation.reset();
-    tlb_validation.write(12, 1ull << 3); // User mode
+    tlb_validation.write(12, 2ull << 3); // KSU=10: User mode.
     CHECK(tlb_validation.translate(0x80000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
     CHECK(tlb_validation.translate(0xA0000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::AddressError);
-    tlb_validation.write(12, 2ull << 3); // Supervisor mode
+    CHECK(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
+           CpuRegisters::Translation::AddressError);
+    tlb_validation.write(12, 1ull << 3); // KSU=01: Supervisor mode.
     CHECK(tlb_validation.translate(0xC0000000u, CpuRegisters::Access::Read).status ==
            CpuRegisters::Translation::Miss); // KSEG2 is supervisor-accessible via TLB
     CHECK(tlb_validation.translate(0xE0000000u, CpuRegisters::Access::Read).status ==
