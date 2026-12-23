@@ -10,7 +10,7 @@ The Test ROMs dialog uses this HLE entry and runs a bounded CPU instruction budg
 
 ## RDP foundation
 
-The first `DisplayProcessor` implementation is mapped at `0x04100000` and supports a synchronous command FIFO sourced from RDRAM or RSP DMEM/XBUS. Triangle packet lengths and the two-word texture-rectangle packet lengths are decoded so subsequent commands remain aligned. Implemented commands:
+The first `DisplayProcessor` implementation is mapped at `0x04100000` and supports a synchronous command FIFO sourced from RDRAM or RSP DMEM/XBUS. Triangle packet lengths and the two-word texture-rectangle packet lengths are decoded so subsequent commands remain aligned. The FIFO also honors the exclusive END boundary and leaves incomplete packets queued until the full packet is available. Implemented commands:
 
 - NoOp, PipeSync, LoadSync, TileSync, FullSync
 - SetColorImage
