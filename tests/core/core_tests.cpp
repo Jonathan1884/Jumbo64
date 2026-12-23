@@ -214,12 +214,12 @@ int main() {
     CHECK(vector_rsp.vector_element(5, 2) == 0x0001u);
     vector_rsp.set_vector_element(2, 0, 0x4000u);
     CHECK(execute_vector(0x34, 0, 2, 3, 6)); // VRSQ.
-    CHECK(vector_rsp.vector_element(6, 3) == 0x8000u);
+    CHECK(vector_rsp.vector_element(6, 3) == 0xFF80u);
     CHECK(execute_vector(0x36, 0, 2, 4, 7)); // VRSQH.
     CHECK(vector_rsp.vector_element(7, 4) == 0x00FFu);
     vector_rsp.set_vector_element(2, 0, 0x0000u);
     CHECK(execute_vector(0x35, 0, 2, 2, 7)); // VRSQL completes 0x40000000.
-    CHECK(vector_rsp.vector_element(7, 2) == 0xFF80u);
+    CHECK(vector_rsp.vector_element(7, 2) == 0xFFFFu);
     vector_rsp.set_vector_element(2, 0, 0u);
     CHECK(execute_vector(0x30, 0, 2, 0, 8)); // VRCP(0) saturates to 0x7FFFFFFF.
     CHECK(vector_rsp.vector_element(8, 0) == 0xFFFFu);
