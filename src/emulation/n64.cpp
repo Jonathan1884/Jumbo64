@@ -22,9 +22,13 @@ N64::N64(bool attach_64dd)
     si_ = std::make_shared<SerialInterface>(bus_, *io_, [this](bool asserted) {
         mi_->set_interrupt(MipsInterface::Interrupt::Serial, asserted);
     });
-    sp_ = std::make_shared<SignalProcessor>(bus_, [this](bool asserted) {
-        mi_->set_interrupt(MipsInterface::Interrupt::SignalProcessor, asserted);
-    });
+    sp_ = std::make_shared<SignalProcessor>(bus_,
+        [this](bool asserted) {
+            mi_->set_interrupt(MipsInterface::Interrupt::SignalProcessor, asserted);
+        },
+        [this](std::uint64_t rsp_cycles) {
+            scheduler_.run_until(scheduler_.now() + rsp_cycles * DeviceScheduler::RcpCycleTicks);
+        });
     dp_ = std::make_shared<DisplayProcessor>(bus_,
         [this](std::uint16_t address) { return sp_->rsp().read_dmem(address); },
         [this] { mi_->set_interrupt(MipsInterface::Interrupt::DisplayProcessor, true); });
