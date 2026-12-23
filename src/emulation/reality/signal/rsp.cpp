@@ -234,7 +234,7 @@ bool Rsp::step() {
     case 0x0C: case 0x0D: case 0x0E: case 0x0F:
         use_scalar(rs); scalar_destination = rt; break;
     case 0x10:
-        if (rs == 0u) { scalar_destination = rt; scalar_latency = 3; is_memory_load = true; }
+        if (rs == 0u) { scalar_destination = rt; scalar_latency = 3; is_memory_load = true; is_memory_store = true; }
         else if (rs == 4u) { use_scalar(rt); is_memory_store = true; is_memory_load = true; }
         break;
     case 0x12:
@@ -245,7 +245,7 @@ bool Rsp::step() {
                 scalar_destination = rt;
                 scalar_latency = 3;
                 is_memory_load = true;
-                if (rs == 2u) is_memory_store = true;
+                is_memory_store = true;
             } else if (rs == 4u) {
                 use_scalar(rt);
                 vector_destination = rd;
