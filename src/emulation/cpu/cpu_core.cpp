@@ -616,70 +616,94 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x33: break; // PREF is an implementation-dependent hint; safely ignored until cache prefetch timing exists
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
     case 0x1A: { // LDL, big-endian
-        const auto aligned = effective & ~7u;
-        const auto shift_bits = (effective & 7u) * 8u;
-        const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
-        set_reg(rt, (reg(rt) & preserve) | (([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint64_t{0}; return cached ? cache_.read64(p) : bus_.read64(p); }()) << shift_bits));
+        const auto aligned = effective & ~7ull;
+        std::uint64_t memory{};
+        if (load(aligned, 8, memory, false)) {
+            const auto shift_bits = static_cast<unsigned>((effective & 7u) * 8u);
+            const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
+            set_reg(rt, (reg(rt) & preserve) | (memory << shift_bits));
+        }
         break;
     }
     case 0x1B: { // LDR, big-endian
-        const auto aligned = effective & ~7u;
-        const auto shift_bits = (7u - (effective & 7u)) * 8u;
-        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
-        set_reg(rt, (reg(rt) & preserve) | (([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint64_t{0}; return cached ? cache_.read64(p) : bus_.read64(p); }()) >> shift_bits));
+        const auto aligned = effective & ~7ull;
+        std::uint64_t memory{};
+        if (load(aligned, 8, memory, false)) {
+            const auto shift_bits = static_cast<unsigned>((7u - (effective & 7u)) * 8u);
+            const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
+            set_reg(rt, (reg(rt) & preserve) | (memory >> shift_bits));
+        }
         break;
     }
     case 0x22: { // LWL, big-endian
-        const auto aligned = effective & ~3u;
-        const auto shift_bits = (effective & 3u) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
-        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) |
-                                  (([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint32_t{0}; return cached ? cache_.read32(p) : bus_.read32(p); }()) << shift_bits)));
+        const auto aligned = effective & ~3ull;
+        std::uint64_t memory{};
+        if (load(aligned, 4, memory, false)) {
+            const auto shift_bits = static_cast<unsigned>((effective & 3u) * 8u);
+            const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+            const auto merged = (static_cast<std::uint32_t>(reg(rt)) & preserve) |
+                                (static_cast<std::uint32_t>(memory) << shift_bits);
+            set_reg(rt, sign_extend32(merged));
+        }
         break;
     }
     case 0x26: { // LWR, big-endian
-        const auto aligned = effective & ~3u;
-        const auto shift_bits = (3u - (effective & 3u)) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
-        set_reg(rt, sign_extend32((static_cast<std::uint32_t>(reg(rt)) & preserve) |
-                                  (([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint32_t{0}; return cached ? cache_.read32(p) : bus_.read32(p); }()) >> shift_bits)));
+        const auto aligned = effective & ~3ull;
+        std::uint64_t memory{};
+        if (load(aligned, 4, memory, false)) {
+            const auto shift_bits = static_cast<unsigned>((3u - (effective & 3u)) * 8u);
+            const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
+            const auto merged = (static_cast<std::uint32_t>(reg(rt)) & preserve) |
+                                (static_cast<std::uint32_t>(memory) >> shift_bits);
+            set_reg(rt, sign_extend32(merged));
+        }
         break;
     }
     case 0x28: store(effective, 1, rhs); break;
     case 0x29: store(effective, 2, rhs); break;
     case 0x2B: store(effective, 4, rhs); break;
     case 0x2A: { // SWL, big-endian
-        const auto aligned = effective & ~3u;
-        const auto shift_bits = (effective & 3u) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
-        const auto old = ([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint32_t{0}; return cached ? cache_.read32(p) : bus_.read32(p); }());
-        const auto merged = (old & preserve) | (static_cast<std::uint32_t>(rhs) >> shift_bits);
-        ([&] { std::uint32_t p{}; bool cached{}; if (translate(aligned, CpuRegisters::Access::Write, p, &cached)) { if (cached) cache_.write32(p, merged); else bus_.write32(p, merged); } }());
+        const auto aligned = effective & ~3ull;
+        std::uint64_t old{};
+        if (load(aligned, 4, old, false)) {
+            const auto shift_bits = static_cast<unsigned>((effective & 3u) * 8u);
+            const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
+            const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
+                                (static_cast<std::uint32_t>(rhs) >> shift_bits);
+            (void)store(aligned, 4, merged);
+        }
         break;
     }
     case 0x2E: { // SWR, big-endian
-        const auto aligned = effective & ~3u;
-        const auto shift_bits = (3u - (effective & 3u)) * 8u;
-        const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
-        const auto old = ([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint32_t{0}; return cached ? cache_.read32(p) : bus_.read32(p); }());
-        const auto merged = (old & preserve) | (static_cast<std::uint32_t>(rhs) << shift_bits);
-        ([&] { std::uint32_t p{}; bool cached{}; if (translate(aligned, CpuRegisters::Access::Write, p, &cached)) { if (cached) cache_.write32(p, merged); else bus_.write32(p, merged); } }());
+        const auto aligned = effective & ~3ull;
+        std::uint64_t old{};
+        if (load(aligned, 4, old, false)) {
+            const auto shift_bits = static_cast<unsigned>((3u - (effective & 3u)) * 8u);
+            const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+            const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
+                                (static_cast<std::uint32_t>(rhs) << shift_bits);
+            (void)store(aligned, 4, merged);
+        }
         break;
     }
     case 0x2C: { // SDL, big-endian
-        const auto aligned = effective & ~7u;
-        const auto shift_bits = (effective & 7u) * 8u;
-        const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
-        const auto old = ([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint64_t{0}; return cached ? cache_.read64(p) : bus_.read64(p); }());
-        ([&] { std::uint32_t p{}; bool cached{}; if (translate(aligned, CpuRegisters::Access::Write, p, &cached)) { const auto v=(old & preserve) | (rhs >> shift_bits); if (cached) cache_.write64(p, v); else bus_.write64(p, v); } }());
+        const auto aligned = effective & ~7ull;
+        std::uint64_t old{};
+        if (load(aligned, 8, old, false)) {
+            const auto shift_bits = static_cast<unsigned>((effective & 7u) * 8u);
+            const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
+            (void)store(aligned, 8, (old & preserve) | (rhs >> shift_bits));
+        }
         break;
     }
     case 0x2D: { // SDR, big-endian
-        const auto aligned = effective & ~7u;
-        const auto shift_bits = (7u - (effective & 7u)) * 8u;
-        const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
-        const auto old = ([&] { std::uint32_t p{}; bool cached{}; if (!translate(aligned, CpuRegisters::Access::Read, p, &cached)) return std::uint64_t{0}; return cached ? cache_.read64(p) : bus_.read64(p); }());
-        ([&] { std::uint32_t p{}; bool cached{}; if (translate(aligned, CpuRegisters::Access::Write, p, &cached)) { const auto v=(old & preserve) | (rhs << shift_bits); if (cached) cache_.write64(p, v); else bus_.write64(p, v); } }());
+        const auto aligned = effective & ~7ull;
+        std::uint64_t old{};
+        if (load(aligned, 8, old, false)) {
+            const auto shift_bits = static_cast<unsigned>((7u - (effective & 7u)) * 8u);
+            const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
+            (void)store(aligned, 8, (old & preserve) | (rhs << shift_bits));
+        }
         break;
     }
     case 0x3F: store(effective, 8, rhs); break; // SD
