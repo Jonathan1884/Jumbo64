@@ -10,7 +10,7 @@ The Test ROMs dialog uses this HLE entry and runs a bounded CPU instruction budg
 
 ## RDP foundation
 
-The first `DisplayProcessor` implementation is mapped at `0x04100000` and supports a synchronous command FIFO sourced from RDRAM or RSP DMEM/XBUS. Implemented commands:
+The first `DisplayProcessor` implementation is mapped at `0x04100000` and supports a synchronous command FIFO sourced from RDRAM or RSP DMEM/XBUS. Triangle packet lengths and the two-word texture-rectangle packet lengths are decoded so subsequent commands remain aligned. Implemented commands:
 
 - NoOp, PipeSync, LoadSync, TileSync, FullSync
 - SetColorImage
@@ -25,14 +25,16 @@ FullSync asserts the MI DP interrupt. Triangle commands are length-decoded and c
 1. PIF/CIC boot path and PI cartridge DMA/registers.
 2. VI registers, timing, interrupt generation, and framebuffer scanout.
 3. RDP triangle edge setup and rasterization, followed by texture/TMEM and combiner/blender state.
-4. RSP task scheduling and the vector/load-store operations needed by SM64's graphics microcode.
+4. RSP task scheduling, cycle/load-delay modeling, remaining vector operations, and the microcode-specific details needed by SM64's graphics task.
 5. A live game window, input integration and frame pacing.
 
 The current implementation is a bring-up scaffold. It should not be described as SM64-compatible yet.
 ## Signal Processor and RSP foundation
 
-The Signal Processor is mapped at the SP local-memory, register, and PC windows. It provides 4 KiB DMEM, 4 KiB IMEM, SP DMA, status/semaphore behavior, a scalar RSP interpreter, and an initial vector ALU implementation. SP DMA is synchronous for now, and the RSP instruction set and cycle timing are incomplete.
+The Signal Processor is mapped at the SP local-memory, register, and PC windows. It provides 4 KiB DMEM, 4 KiB IMEM, SP DMA, status/semaphore behavior, a scalar RSP interpreter, vector arithmetic/comparison operations, and vector memory operations including LBV/LSV/LLV/LDV, LQV/LRV, packed transfers, LWV/SWV, and LTV/STV. Scalar DMEM word accesses preserve unaligned byte addressing and wrap at the 4 KiB boundary. SP DMA remains synchronous; RSP pipeline hazards, load delays, full opcode coverage, and cycle timing are incomplete.
 
-## Peripheral Interface (PIF) bring-up
+## Serial Interface (SI) and Peripheral Interface (PIF) bring-up
 
-The PIF address window is mapped at `0x1FC00000`. The current `IoInterface` device exposes the writable 64-byte PIF RAM at offset `0x7C0`, resets it with the console, and returns open-bus-style `0xFF` for the unavailable PIF ROM portion. This is only a memory-window scaffold: CIC challenge/response, Joybus command parsing, controller pak/rumble protocols, and authentic IPL boot are not implemented yet.
+The SI register block is mapped at `0x04800000`. Its 64-byte DMA engine transfers between RDRAM and the PIF RAM window, tracks busy/error/interrupt status, and routes completion through the MI SI interrupt. Transfers are synchronous and do not yet schedule hardware timing events.
+
+The PIF address window is mapped at `0x1FC00000`. The current `IoInterface` device exposes the writable 64-byte PIF RAM at offset `0x7C0`, resets it with the console, and returns open-bus-style `0xFF` for the unavailable PIF ROM portion. This is only a partial I/O implementation: CIC challenge/response, Joybus command parsing, controller pak/rumble protocols, and authentic IPL boot are not implemented yet.
