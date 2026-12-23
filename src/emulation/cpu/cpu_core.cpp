@@ -186,8 +186,13 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill)
     const bool was_exl = cp0_.exception_level();
     cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address);
     const bool refill = tlb_refill && !was_exl;
-    const auto base = (cp0_.status() & (1ull << 22)) ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
-    pc_ = base + (refill ? 0x200ull : 0x180ull);
+    const bool bev = (cp0_.status() & (1ull << 22)) != 0;
+    const bool kernel_64 = (cp0_.status() & (1ull << 7)) != 0; // Status.KX.
+    const auto base = bev ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
+    const std::uint64_t vector_offset = refill
+        ? (bev ? (kernel_64 ? 0x280ull : 0x200ull) : (kernel_64 ? 0x80ull : 0x00ull))
+        : (bev ? 0x380ull : 0x180ull);
+    pc_ = base + vector_offset;
     next_pc_ = pc_ + 4u;
     // An architectural exception redirects execution; it does not stop the
     // processor. step() reports the event to the caller once, then subsequent
