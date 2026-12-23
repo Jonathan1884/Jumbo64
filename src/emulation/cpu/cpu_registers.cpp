@@ -156,7 +156,10 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
             const auto offset_mask = page_size - 1u;
             auto pfn = (lo & EntryLoPfnMask) >> 6;
             pfn &= ~((page_size >> 12) - 1u);
-            const auto physical = static_cast<std::uint32_t>((pfn << 12) | (address & offset_mask));
+            const auto physical64 = (pfn << 12) | (address & offset_mask);
+            if (physical64 > 0xFFFFFFFFull)
+                return {Translation::AddressError, 0, true, extended};
+            const auto physical = static_cast<std::uint32_t>(physical64);
             const auto cca = static_cast<std::uint8_t>((lo >> 3) & 7u);
             return {Translation::Success, physical, cca != 2u, extended};
         }
