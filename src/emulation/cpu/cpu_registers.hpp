@@ -24,6 +24,7 @@ public:
     void tick() noexcept;
     void advance_master_ticks(std::uint64_t ticks) noexcept;
     [[nodiscard]] bool data_is_little_endian() const noexcept;
+    [[nodiscard]] bool reverse_endian_active() const noexcept;
     [[nodiscard]] bool instruction_is_little_endian() const noexcept { return (cp0_[16] & (1ull << 15)) == 0; }
     [[nodiscard]] std::uint64_t read(std::uint8_t index) const noexcept;
     void write(std::uint8_t index, std::uint64_t value) noexcept;

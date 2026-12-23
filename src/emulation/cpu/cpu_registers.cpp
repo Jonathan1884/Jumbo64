@@ -55,12 +55,15 @@ void CpuRegisters::advance_master_ticks(std::uint64_t ticks) noexcept {
     random_ = static_cast<std::uint32_t>(31u - ((position + (cycles % period)) % period));
 }
 
-bool CpuRegisters::data_is_little_endian() const noexcept {
-    const bool native_little = (cp0_[16] & (1ull << 15)) == 0;
-    const bool reverse_user = (cp0_[12] & (1ull << 25)) != 0 &&
+bool CpuRegisters::reverse_endian_active() const noexcept {
+    return (cp0_[12] & (1ull << 25)) != 0 &&
         (cp0_[12] & ((1ull << 1) | (1ull << 2))) == 0 &&
         ((cp0_[12] >> 3) & 3u) == 2u;
-    return native_little != reverse_user;
+}
+
+bool CpuRegisters::data_is_little_endian() const noexcept {
+    const bool native_little = (cp0_[16] & (1ull << 15)) == 0;
+    return native_little != reverse_endian_active();
 }
 
 std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {

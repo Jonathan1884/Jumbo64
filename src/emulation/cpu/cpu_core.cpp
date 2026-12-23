@@ -149,7 +149,8 @@ bool Cpu::load(std::uint64_t address, unsigned width, std::uint64_t& value, bool
     bool cached = true;
     if (!translate(address, CpuRegisters::Access::Read, p, &cached)) return false;
     const bool little = cp0_.data_is_little_endian();
-    const auto lane = p;
+    const auto lane = p ^ ((cp0_.reverse_endian_active() && width == 1) ? 3u :
+                         (cp0_.reverse_endian_active() && width == 2) ? 2u : 0u);
     switch (width) {
     case 1: value = cached ? cache_.read8(lane) : bus_.read8(lane); break;
     case 2: {
@@ -186,7 +187,8 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     if (!translate(address, CpuRegisters::Access::Write, p, &cached)) return false;
     if (reservation_valid_ && ((p & ~0xFu) == (reservation_address_ & ~0xFu))) reservation_valid_ = false;
     const bool little = cp0_.data_is_little_endian();
-    const auto lane = p;
+    const auto lane = p ^ ((cp0_.reverse_endian_active() && width == 1) ? 3u :
+                         (cp0_.reverse_endian_active() && width == 2) ? 2u : 0u);
     if (little && width == 2) value = byte_swap16(static_cast<std::uint16_t>(value));
     if (little && width == 4) value = byte_swap32(static_cast<std::uint32_t>(value));
     if (little && width == 8) value = byte_swap64(value);
@@ -698,31 +700,37 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x33: break; // PREF is an implementation-dependent hint; safely ignored until cache prefetch timing exists
     case 0x37: { std::uint64_t v{}; if (load(effective, 8, v, false)) set_reg(rt, v); break; } // LD
-    case 0x1A: { // LDL, big-endian
+    case 0x1A: { // LDL
         const auto aligned = effective & ~7ull;
         std::uint64_t memory{};
         if (load(aligned, 8, memory, false)) {
-            const auto shift_bits = static_cast<unsigned>((effective & 7u) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 7u);
+            const auto shift_bits = (little ? 7u - offset : offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
             set_reg(rt, (reg(rt) & preserve) | (memory << shift_bits));
         }
         break;
     }
-    case 0x1B: { // LDR, big-endian
+    case 0x1B: { // LDR
         const auto aligned = effective & ~7ull;
         std::uint64_t memory{};
         if (load(aligned, 8, memory, false)) {
-            const auto shift_bits = static_cast<unsigned>((7u - (effective & 7u)) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 7u);
+            const auto shift_bits = (little ? offset : 7u - offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
             set_reg(rt, (reg(rt) & preserve) | (memory >> shift_bits));
         }
         break;
     }
-    case 0x22: { // LWL, big-endian
+    case 0x22: { // LWL
         const auto aligned = effective & ~3ull;
         std::uint64_t memory{};
         if (load(aligned, 4, memory, false)) {
-            const auto shift_bits = static_cast<unsigned>((effective & 3u) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 3u);
+            const auto shift_bits = (little ? 3u - offset : offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
             const auto merged = (static_cast<std::uint32_t>(reg(rt)) & preserve) |
                                 (static_cast<std::uint32_t>(memory) << shift_bits);
@@ -730,11 +738,13 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         break;
     }
-    case 0x26: { // LWR, big-endian
+    case 0x26: { // LWR
         const auto aligned = effective & ~3ull;
         std::uint64_t memory{};
         if (load(aligned, 4, memory, false)) {
-            const auto shift_bits = static_cast<unsigned>((3u - (effective & 3u)) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 3u);
+            const auto shift_bits = (little ? offset : 3u - offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
             const auto merged = (static_cast<std::uint32_t>(reg(rt)) & preserve) |
                                 (static_cast<std::uint32_t>(memory) >> shift_bits);
@@ -745,11 +755,13 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x28: (void)store(effective, 1, rhs); break;
     case 0x29: (void)store(effective, 2, rhs); break;
     case 0x2B: (void)store(effective, 4, rhs); break;
-    case 0x2A: { // SWL, big-endian
+    case 0x2A: { // SWL
         const auto aligned = effective & ~3ull;
         std::uint64_t old{};
         if (load(aligned, 4, old, false)) {
-            const auto shift_bits = static_cast<unsigned>((effective & 3u) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 3u);
+            const auto shift_bits = (little ? 3u - offset : offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0u : (~0u << (32u - shift_bits));
             const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
                                 (static_cast<std::uint32_t>(rhs) >> shift_bits);
@@ -757,35 +769,53 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         }
         break;
     }
-    case 0x2E: { // SWR, big-endian
+    case 0x2E: { // SWR
         const auto aligned = effective & ~3ull;
         std::uint64_t old{};
         if (load(aligned, 4, old, false)) {
-            const auto shift_bits = static_cast<unsigned>((3u - (effective & 3u)) * 8u);
-            const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
-            const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
-                                (static_cast<std::uint32_t>(rhs) << shift_bits);
-            (void)store(aligned, 4, merged);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 3u);
+            if (little) {
+                const auto preserve = offset == 3u ? 0u : (~0u << ((offset + 1u) * 8u));
+                const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
+                                    (static_cast<std::uint32_t>(rhs) & ~preserve);
+                (void)store(aligned, 4, merged);
+            } else {
+                const auto shift_bits = (3u - offset) * 8u;
+                const auto preserve = shift_bits == 0 ? 0u : ((1u << shift_bits) - 1u);
+                const auto merged = (static_cast<std::uint32_t>(old) & preserve) |
+                                    (static_cast<std::uint32_t>(rhs) << shift_bits);
+                (void)store(aligned, 4, merged);
+            }
         }
         break;
     }
-    case 0x2C: { // SDL, big-endian
+    case 0x2C: { // SDL
         const auto aligned = effective & ~7ull;
         std::uint64_t old{};
         if (load(aligned, 8, old, false)) {
-            const auto shift_bits = static_cast<unsigned>((effective & 7u) * 8u);
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 7u);
+            const auto shift_bits = (little ? 7u - offset : offset) * 8u;
             const auto preserve = shift_bits == 0 ? 0ull : (~0ull << (64u - shift_bits));
             (void)store(aligned, 8, (old & preserve) | (rhs >> shift_bits));
         }
         break;
     }
-    case 0x2D: { // SDR, big-endian
+    case 0x2D: { // SDR
         const auto aligned = effective & ~7ull;
         std::uint64_t old{};
         if (load(aligned, 8, old, false)) {
-            const auto shift_bits = static_cast<unsigned>((7u - (effective & 7u)) * 8u);
-            const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
-            (void)store(aligned, 8, (old & preserve) | (rhs << shift_bits));
+            const bool little = cp0_.data_is_little_endian();
+            const auto offset = static_cast<unsigned>(effective & 7u);
+            if (little) {
+                const auto preserve = offset == 7u ? 0ull : (~0ull << ((offset + 1u) * 8u));
+                (void)store(aligned, 8, (old & preserve) | (rhs & ~preserve));
+            } else {
+                const auto shift_bits = (7u - offset) * 8u;
+                const auto preserve = shift_bits == 0 ? 0ull : ((1ull << shift_bits) - 1ull);
+                (void)store(aligned, 8, (old & preserve) | (rhs << shift_bits));
+            }
         }
         break;
     }
