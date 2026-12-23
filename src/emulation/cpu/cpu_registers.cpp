@@ -22,13 +22,19 @@ void CpuRegisters::reset() noexcept {
     cp0_[15] = 0x00000B00u; // PRId: R4300 family identifier placeholder.
     cp0_[1] = 31;
     random_ = 31;
+    count_phase_ = false;
     exception_in_delay_slot_ = false;
 }
 
 void CpuRegisters::tick() noexcept {
-    cp0_[9] = static_cast<std::uint32_t>(cp0_[9] + 1u);
-    if (cp0_[9] == static_cast<std::uint32_t>(cp0_[11]))
-        cp0_[13] |= 1ull << 15;
+    // R4300 Count is clocked at half the CPU clock. Keep Random on its
+    // independent per-cycle countdown.
+    count_phase_ = !count_phase_;
+    if (!count_phase_) {
+        cp0_[9] = static_cast<std::uint32_t>(cp0_[9] + 1u);
+        if (cp0_[9] == static_cast<std::uint32_t>(cp0_[11]))
+            cp0_[13] |= 1ull << 15;
+    }
     const auto wired = static_cast<std::uint32_t>(cp0_[6] & 31u);
     random_ = random_ <= wired ? 31u : random_ - 1u;
 }
@@ -48,6 +54,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
     case 9: // Count
         cp0_[9] = static_cast<std::uint32_t>(value);
+        count_phase_ = false;
         break;
     case 10: // EntryHi
         cp0_[10] = (value & 0xFFFFFFFFFFFFE000ull) | (value & 0xFFull);
@@ -66,7 +73,9 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 28: cp0_[28] = static_cast<std::uint32_t>(value) & 0x0FFFFFC0u; break; // TagLo
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
     case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 7ull); break;
-    case 4: cp0_[4] = (cp0_[4] & 0x007FFFF0ull) | (value & ~0x007FFFF0ull); break;
+    case 4: // Context: PTEBase is writable; BadVPN2 is hardware-owned.
+        cp0_[4] = (value & 0xFF800000ull) | (cp0_[4] & 0x007FFFF0ull);
+        break;
     case 7: cp0_[7] = value; break;
     default: cp0_[index] = value; break;
     }
