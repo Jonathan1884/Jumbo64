@@ -206,7 +206,7 @@ int main() {
     // lookup unit, including its staged high/low 32-bit input path.
     vector_rsp.set_vector_element(2, 0, 0x4000u);
     CHECK(execute_vector(0x30, 0, 2, 3, 4)); // VRCP v4[3],v2[0].
-    CHECK(vector_rsp.vector_element(4, 3) == 0xFFFEu);
+    CHECK(vector_rsp.vector_element(4, 3) == 0xFFFFu);
     CHECK(execute_vector(0x32, 0, 2, 4, 5)); // VRCPH returns previous high half.
     CHECK(vector_rsp.vector_element(5, 4) == 0x0001u);
     vector_rsp.set_vector_element(2, 0, 0x0000u);
@@ -340,8 +340,51 @@ int main() {
     CHECK(timing_rsp.step());
     CHECK(timing_rsp.step());
     CHECK(timing_rsp.reg(2) == 0x12345679u);
-    CHECK(timing_rsp.cycle_count() == 3u);
-    CHECK(timing_rsp.stall_cycles() == 1u);
+    CHECK(timing_rsp.cycle_count() == 4u);
+    CHECK(timing_rsp.stall_cycles() == 2u);
+
+    Rsp load_store_timing_rsp;
+    load_store_timing_rsp.reset();
+    load_store_timing_rsp.set_reg(2, 0xAABBCCDDu);
+    const std::uint32_t load_store_program[] = {
+        0x8C010000u, // LW r1,0(r0).
+        0x00000000u, // Independent delay instruction.
+        0xAC020004u  // SW r2,4(r0): one load/store bubble.
+    };
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto instruction = load_store_program[i];
+        for (unsigned byte = 0; byte < 4; ++byte)
+            load_store_timing_rsp.write_imem(static_cast<std::uint16_t>(i * 4u + byte),
+                static_cast<std::uint8_t>(instruction >> ((3u - byte) * 8u)));
+    }
+    load_store_timing_rsp.set_pc(0);
+    load_store_timing_rsp.set_halted(false);
+    CHECK(load_store_timing_rsp.step());
+    CHECK(load_store_timing_rsp.step());
+    CHECK(load_store_timing_rsp.step());
+    CHECK(load_store_timing_rsp.stall_cycles() == 1u);
+    CHECK(load_store_timing_rsp.read_dmem(4) == 0xAAu);
+
+    Rsp branch_timing_rsp;
+    branch_timing_rsp.reset();
+    const std::uint32_t branch_program[] = {
+        0x10000001u, // BEQ r0,r0,+1.
+        0x24010005u, // Delay slot.
+        0x24020006u  // Branch target.
+    };
+    for (unsigned i = 0; i < 3; ++i) {
+        const auto instruction = branch_program[i];
+        for (unsigned byte = 0; byte < 4; ++byte)
+            branch_timing_rsp.write_imem(static_cast<std::uint16_t>(i * 4u + byte),
+                static_cast<std::uint8_t>(instruction >> ((3u - byte) * 8u)));
+    }
+    branch_timing_rsp.set_pc(0);
+    branch_timing_rsp.set_halted(false);
+    CHECK(branch_timing_rsp.step());
+    CHECK(branch_timing_rsp.step());
+    CHECK(branch_timing_rsp.step());
+    CHECK(branch_timing_rsp.reg(1) == 5u && branch_timing_rsp.reg(2) == 6u);
+    CHECK(branch_timing_rsp.stall_cycles() == 1u);
 
     Rsp vector_timing_rsp;
     vector_timing_rsp.reset();
