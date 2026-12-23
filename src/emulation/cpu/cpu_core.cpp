@@ -159,7 +159,8 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
     return true;
 }
 
-void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill) noexcept {
+void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill,
+                 std::uint8_t coprocessor) noexcept {
     // An exception cancels any delay-slot state tentatively scheduled by the
     // instruction decoder. The handler must always begin outside a delay slot.
     next_is_delay_slot_ = false;
@@ -185,7 +186,7 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill)
     case Exception::None: return;
     }
     const bool was_exl = cp0_.exception_level();
-    cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address);
+    cp0_.enter_exception(code, current_instruction_pc_, current_delay_slot_, bad_address, coprocessor);
     const bool refill = tlb_refill && !was_exl;
     const bool bev = (cp0_.status() & (1ull << 22)) != 0;
     const bool kernel_64 = (cp0_.status() & (1ull << 7)) != 0; // Status.KX.
@@ -453,6 +454,9 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x0D: set_reg(rt, lhs | immediate); break;
     case 0x0E: set_reg(rt, lhs ^ immediate); break;
     case 0x0F: set_reg(rt, sign_extend32(static_cast<std::uint32_t>(immediate) << 16)); break;
+    case 0x12: // COP2 is not implemented by the VR4300.
+        raise(Exception::CoprocessorUnusable, 0, false, 2);
+        break;
     case 0x11: { // COP1: VR4300 floating-point unit
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         const bool fr = (cp0_.status() & (1ull << 26)) != 0;
@@ -497,6 +501,12 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     }
     case 0x10: { // COP0: system control, TLB and exception return
         const auto cop_rs = rs;
+        const auto ksu = (cp0_.status() >> 3) & 3u;
+        const bool cu0 = (cp0_.status() & (1ull << 28)) != 0;
+        if (ksu != 0u && !cu0) {
+            raise(Exception::CoprocessorUnusable, 0, false, 0);
+            break;
+        }
         if (cop_rs == 0x00u) { // MFC0
             set_reg(rt, sign_extend32(static_cast<std::uint32_t>(cp0_.read(static_cast<std::uint8_t>(rd)))));
         } else if (cop_rs == 0x01u) { // DMFC0
@@ -557,6 +567,12 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x24: { std::uint64_t v{}; if (load(effective, 1, v, false)) set_reg(rt, v); break; }
     case 0x25: { std::uint64_t v{}; if (load(effective, 2, v, false)) set_reg(rt, v); break; }
     case 0x27: { std::uint64_t v{}; if (load(effective, 4, v, false)) set_reg(rt, v); break; } // LWU
+    case 0x32: // LWC2: report the absent coprocessor, not a generic RI.
+    case 0x36: // LDC2
+    case 0x3A: // SWC2
+    case 0x3E: // SDC2
+        raise(Exception::CoprocessorUnusable, 0, false, 2);
+        break;
     case 0x31: { // LWC1
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         std::uint64_t v{}; if (load(effective, 4, v, false)) fpu_.write_single(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0, static_cast<std::uint32_t>(v));
