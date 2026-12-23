@@ -19,7 +19,8 @@ void CpuRegisters::reset() noexcept {
     cp0_[8] = 0;
     cp0_[10] = 0;
     cp0_[12] = StatusBEV;
-    cp0_[15] = 0x00000B00u; // PRId: R4300 family identifier placeholder.
+    cp0_[15] = 0x00000B22u; // PRId: retail N64 VR4300 revision 2.2.
+    cp0_[16] = 0x7006E463u; // Config: 1:1.5 clock, big-endian, K0=3.
     cp0_[1] = 31;
     random_ = 31;
     count_phase_ = false;
@@ -48,7 +49,7 @@ std::uint64_t CpuRegisters::read(std::uint8_t index) const noexcept {
 void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     if (index >= cp0_.size()) return;
     switch (index) {
-    case 1: case 8: case 15: case 16: case 17: case 18: case 19: case 26: case 27: case 29:
+    case 1: case 8: case 15: case 17: case 18: case 19: case 26: case 27: case 29:
         return;
     case 0: cp0_[0] = value & 0x1Full; break;
     case 6: cp0_[6] = value & 31u; random_ = 31; break;
@@ -66,6 +67,11 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 12: // Status
         cp0_[12] = value;
         break;
+    case 16: { // Config: only EP, BE, CU and K0 are software-writable.
+        constexpr std::uint64_t Writable = 0x0F00800Full;
+        cp0_[16] = (cp0_[16] & ~Writable) | (value & Writable);
+        break;
+    }
     case 13: // Cause: software interrupt pending bits are writable
         cp0_[13] = (cp0_[13] & ~0x300ull) | (value & 0x300ull);
         break;
@@ -113,7 +119,7 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
             return {Translation::AddressError, 0};
         if (segment == 4u)
-            return {Translation::Success, low & 0x1FFFFFFFu, true};
+            return {Translation::Success, low & 0x1FFFFFFFu, (cp0_[16] & 7u) != 2u};
         if (segment == 5u)
             return {Translation::Success, low & 0x1FFFFFFFu, false};
     } else {
