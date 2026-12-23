@@ -4,10 +4,6 @@
 
 namespace jumbo64::emulation {
 namespace {
-constexpr std::uint32_t DramAddressOffset = 0x00;
-constexpr std::uint32_t PifReadOffset = 0x04;
-constexpr std::uint32_t PifWriteOffset = 0x10;
-constexpr std::uint32_t StatusOffset = 0x18;
 constexpr std::uint32_t PhysicalAddressMask = 0x1FFFFFFFu;
 }
 
@@ -95,7 +91,8 @@ void SerialInterface::transfer(bool pif_to_rdram, std::uint32_t pif_address) {
 
     const auto normalized_pif = pif_address & PhysicalAddressMask;
     const bool valid_pif = normalized_pif == PifRamAddress;
-    bool valid_dram = dram_address_ <= 0x00FFFFFFu - (PifRamSize - 1u);
+    // SI DMA targets RDRAM (native or an attached expansion), never MMIO.
+    bool valid_dram = dram_address_ <= 0x007FFFFFu - (PifRamSize - 1u);
     if (valid_dram) {
         for (std::uint32_t i = 0; i < PifRamSize; ++i) {
             if (!bus_.is_mapped(dram_address_ + i)) {
