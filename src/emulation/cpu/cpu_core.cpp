@@ -75,6 +75,7 @@ void Cpu::reset() noexcept {
     fault_pc_ = 0;
     bad_vaddr_ = 0;
     halted_ = false;
+    exception_raised_this_step_ = false;
 }
 
 std::uint64_t Cpu::reg(std::uint32_t index) const noexcept {
@@ -99,6 +100,7 @@ void Cpu::clear_exception() noexcept {
     fault_pc_ = 0;
     bad_vaddr_ = 0;
     halted_ = false;
+    exception_raised_this_step_ = false;
 }
 
 bool Cpu::translate(std::uint64_t address, CpuRegisters::Access access, std::uint32_t& physical, bool* cacheable) {
@@ -187,13 +189,17 @@ void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill)
     const auto base = (cp0_.status() & (1ull << 22)) ? 0xFFFFFFFFBFC00000ull : 0xFFFFFFFF80000000ull;
     pc_ = base + (refill ? 0x200ull : 0x180ull);
     next_pc_ = pc_ + 4u;
-    halted_ = true;
+    // An architectural exception redirects execution; it does not stop the
+    // processor. step() reports the event to the caller once, then subsequent
+    // calls can execute the handler at the selected exception vector.
+    exception_raised_this_step_ = true;
 }
 
 bool Cpu::step() {
     if (halted_)
         return false;
 
+    exception_raised_this_step_ = false;
     const auto instruction_pc = pc_;
     current_instruction_pc_ = instruction_pc;
     current_delay_slot_ = next_is_delay_slot_;
@@ -214,7 +220,7 @@ bool Cpu::step() {
     next_pc_ += 4u;
     execute(instruction, instruction_pc);
     cp0_.tick();
-    return !halted_;
+    return !halted_ && !exception_raised_this_step_;
 }
 
 void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
