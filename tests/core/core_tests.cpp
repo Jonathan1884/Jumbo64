@@ -427,6 +427,22 @@ int main() {
     CHECK(vector_timing_rsp.step());
     CHECK(vector_timing_rsp.stall_cycles() == 3u);
 
+    // A device callback can synchronously advance another device on the
+    // same timeline. The outer run must not rewind or strand due events.
+    DeviceScheduler nested_scheduler;
+    unsigned nested_events = 0;
+    (void)nested_scheduler.schedule_at(3, [&] {
+        ++nested_events;
+        (void)nested_scheduler.schedule_after(2, [&] { ++nested_events; });
+        nested_scheduler.run_until(9);
+    });
+    nested_scheduler.run_until(4);
+    CHECK(nested_events == 2u);
+    CHECK(nested_scheduler.now() == 9u);
+    CHECK(nested_scheduler.schedule_after(1, [&] { ++nested_events; }) != 0u);
+    nested_scheduler.run_until(10);
+    CHECK(nested_events == 3u);
+
     // RSP instruction and dependency-stall cycles advance the shared
     // RCP scheduler at three master ticks per RSP cycle.
     N64 rsp_clock_console;
