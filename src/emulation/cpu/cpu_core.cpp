@@ -466,7 +466,7 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         raise(Exception::CoprocessorUnusable, 0, false, 3);
         break;
     case 0x11: { // COP1: VR4300 floating-point unit
-        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable, 0, false, 1); break; }
         const bool fr = (cp0_.status() & (1ull << 26)) != 0;
         switch (rs) {
         case 0x00: set_reg(rt, sign_extend32(fpu_.read_single(static_cast<std::uint8_t>(rd), fr))); break; // MFC1
@@ -584,22 +584,22 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
         raise(Exception::CoprocessorUnusable, 0, false, 2);
         break;
     case 0x31: { // LWC1
-        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable, 0, false, 1); break; }
         std::uint64_t v{}; if (load(effective, 4, v, false)) fpu_.write_single(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0, static_cast<std::uint32_t>(v));
         break;
     }
     case 0x35: { // LDC1
-        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable, 0, false, 1); break; }
         if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
         std::uint64_t v{}; if (load(effective, 8, v, false)) fpu_.write_double(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0, v);
         break;
     }
     case 0x39: { // SWC1
-        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable, 0, false, 1); break; }
         (void)store(effective, 4, fpu_.read_single(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0)); break;
     }
     case 0x3D: { // SDC1
-        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
+        if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable, 0, false, 1); break; }
         if ((cp0_.status() & (1ull << 26)) == 0 && (rt & 1u)) { raise(Exception::ReservedInstruction); break; }
         (void)store(effective, 8, fpu_.read_double(static_cast<std::uint8_t>(rt), (cp0_.status() & (1ull << 26)) != 0)); break;
     }
