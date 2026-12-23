@@ -157,19 +157,38 @@ int main() {
     }
     CHECK(execute_vector(0x00)); // VMULF: (0.5 * 0.5) rounded to 1.15.
     CHECK(vector_rsp.vector_element(3, 0) == 0x2000u);
-    CHECK(execute_vector(0x1D, 9, 0, 0, 4)); // VSAR ACC_MD.
+    CHECK(execute_vector(0x1D, 1, 0, 0, 4)); // VSAR ACC_MD.
     CHECK(vector_rsp.vector_element(4, 0) == 0x2000u);
     CHECK(execute_vector(0x08)); // VMACF adds another 0.25 without discarding precision.
     CHECK(vector_rsp.vector_element(3, 0) == 0x4000u);
-    CHECK(execute_vector(0x1D, 9, 0, 0, 4));
+    CHECK(execute_vector(0x1D, 1, 0, 0, 4));
     CHECK(vector_rsp.vector_element(4, 0) == 0x4000u);
+
+
+    // VSAR uses element 0/1/2 for accumulator HI/MD/LO, respectively.
+    CHECK(execute_vector(0x1D, 0, 0, 0, 4));
+    CHECK(vector_rsp.vector_element(4, 0) == 0u);
+    CHECK(execute_vector(0x1D, 2, 0, 0, 4));
+    CHECK(vector_rsp.vector_element(4, 0) == 0x8000u);
+
+    // VABS conditionally negates VT according to the signed VS lane.
+    vector_rsp.set_vector_element(1, 0, 0xFFFFu);
+    vector_rsp.set_vector_element(2, 0, 0x8000u);
+    vector_rsp.set_vector_element(1, 1, 0u);
+    vector_rsp.set_vector_element(2, 1, 0x1234u);
+    vector_rsp.set_vector_element(1, 2, 1u);
+    vector_rsp.set_vector_element(2, 2, 0xFF00u);
+    CHECK(execute_vector(0x13)); // VABS.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x7FFFu);
+    CHECK(vector_rsp.vector_element(3, 1) == 0u);
+    CHECK(vector_rsp.vector_element(3, 2) == 0xFF00u);
 
     // Partial products preserve the distinct signed/unsigned operand formats.
     vector_rsp.set_vector_element(1, 0, 0x0001u);
     vector_rsp.set_vector_element(2, 0, 0x0002u);
     CHECK(execute_vector(0x04)); // VMUDL: unsigned product >> 16.
     CHECK(vector_rsp.vector_element(3, 0) == 0u);
-    CHECK(execute_vector(0x1D, 10, 0, 0, 4)); // ACC_LO.
+    CHECK(execute_vector(0x1D, 2, 0, 0, 4)); // ACC_LO.
     CHECK(vector_rsp.vector_element(4, 0) == 0u);
     CHECK(execute_vector(0x07)); // VMUDH: signed product shifted into ACC[47:16].
     CHECK(vector_rsp.vector_element(3, 0) == 2u);
