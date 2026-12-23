@@ -71,7 +71,8 @@ private:
     [[nodiscard]] bool load(std::uint64_t address, unsigned width, std::uint64_t& value,
                             bool sign_extend);
     [[nodiscard]] bool store(std::uint64_t address, unsigned width, std::uint64_t value);
-    void raise(Exception exception, std::uint64_t bad_address = 0, bool tlb_refill = false) noexcept;
+    void raise(Exception exception, std::uint64_t bad_address = 0, bool tlb_refill = false,
+               std::uint8_t coprocessor = 0) noexcept;
     void execute(std::uint32_t instruction, std::uint64_t instruction_pc);
 };
 
