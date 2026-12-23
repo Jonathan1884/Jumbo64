@@ -202,6 +202,54 @@ int main() {
     CHECK(vector_rsp.vector_element(4, 2) == 0x1234u);
     CHECK(execute_vector(0x37)); // VNOP.
 
+    // Scalar divider instructions use the RSP's shared reciprocal/rsqrt
+    // lookup unit, including its staged high/low 32-bit input path.
+    vector_rsp.set_vector_element(2, 0, 0x4000u);
+    CHECK(execute_vector(0x30, 0, 2, 3, 4)); // VRCP v4[3],v2[0].
+    CHECK(vector_rsp.vector_element(4, 3) == 0xFFFEu);
+    CHECK(execute_vector(0x32, 0, 2, 4, 5)); // VRCPH returns previous high half.
+    CHECK(vector_rsp.vector_element(5, 4) == 0x0001u);
+    vector_rsp.set_vector_element(2, 0, 0x0000u);
+    CHECK(execute_vector(0x31, 0, 2, 2, 5)); // VRCPL completes 0x40000000.
+    CHECK(vector_rsp.vector_element(5, 2) == 0x0001u);
+    vector_rsp.set_vector_element(2, 0, 0x4000u);
+    CHECK(execute_vector(0x34, 0, 2, 3, 6)); // VRSQ.
+    CHECK(vector_rsp.vector_element(6, 3) == 0x8000u);
+    CHECK(execute_vector(0x36, 0, 2, 4, 7)); // VRSQH.
+    CHECK(vector_rsp.vector_element(7, 4) == 0x00FFu);
+    vector_rsp.set_vector_element(2, 0, 0x0000u);
+    CHECK(execute_vector(0x35, 0, 2, 2, 7)); // VRSQL completes 0x40000000.
+    CHECK(vector_rsp.vector_element(7, 2) == 0xFF80u);
+    vector_rsp.set_vector_element(2, 0, 0u);
+    CHECK(execute_vector(0x30, 0, 2, 0, 8)); // VRCP(0) saturates to 0x7FFFFFFF.
+    CHECK(vector_rsp.vector_element(8, 0) == 0xFFFFu);
+    CHECK(execute_vector(0x32, 0, 2, 1, 8));
+    CHECK(vector_rsp.vector_element(8, 1) == 0x7FFFu);
+
+    // The single-lane divide operations also copy the selected VT vector into
+    // the accumulator low slice.
+    for (unsigned lane = 0; lane < 8; ++lane)
+        vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane),
+                                      static_cast<std::uint16_t>(0x1100u + lane));
+    CHECK(execute_vector(0x30, 0, 2, 0, 8));
+    CHECK(execute_vector(0x1D, 2, 0, 0, 9)); // VSAR ACC_LO.
+    for (unsigned lane = 0; lane < 8; ++lane)
+        CHECK(vector_rsp.vector_element(9, static_cast<std::uint8_t>(lane)) ==
+              static_cast<std::uint16_t>(0x1100u + lane));
+
+    // MPEG DCT round, inverse quantization and accumulator oddification.
+    for (unsigned lane = 0; lane < 8; ++lane) {
+        vector_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), 0x0080u);
+        vector_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane), 0x0080u);
+    }
+    CHECK(execute_vector(0x03)); // VMULQ.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x2000u);
+    CHECK(execute_vector(0x0B)); // VMACQ.
+    CHECK((vector_rsp.vector_element(3, 0) & 0x000Fu) == 0u);
+    CHECK(execute_vector(0x07)); // Seed a positive accumulator.
+    CHECK(execute_vector(0x02, 0, 2, 1, 3)); // VRNDP.
+    CHECK(execute_vector(0x0A, 0, 2, 1, 3)); // VRNDN.
+
     // VLT/VEQ/VNE/VGE select VS or VT and update only VCC_LO.
     const std::uint16_t left_values[8] = {1u, 5u, 7u, 9u, 0xFFFFu, 0u, 10u, 4u};
     const std::uint16_t right_values[8] = {2u, 5u, 6u, 9u, 1u, 1u, 9u, 5u};
@@ -271,6 +319,49 @@ int main() {
     CHECK(vector_rsp.vco() == 0xA55Au);
 
 
+
+    // Scalar load-use and vector/divider write-after-read hazards consume
+    // deterministic RSP cycles without changing the instruction budget.
+    Rsp timing_rsp;
+    timing_rsp.reset();
+    timing_rsp.write_dmem(0, 0x12u);
+    timing_rsp.write_dmem(1, 0x34u);
+    timing_rsp.write_dmem(2, 0x56u);
+    timing_rsp.write_dmem(3, 0x78u);
+    const std::uint32_t load_use[] = {0x8C010000u, 0x24220001u}; // LW r1,0(r0); ADDIU r2,r1,1.
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto instruction = load_use[i];
+        for (unsigned byte = 0; byte < 4; ++byte)
+            timing_rsp.write_imem(static_cast<std::uint16_t>(i * 4u + byte),
+                                  static_cast<std::uint8_t>(instruction >> ((3u - byte) * 8u)));
+    }
+    timing_rsp.set_pc(0);
+    timing_rsp.set_halted(false);
+    CHECK(timing_rsp.step());
+    CHECK(timing_rsp.step());
+    CHECK(timing_rsp.reg(2) == 0x12345679u);
+    CHECK(timing_rsp.cycle_count() == 3u);
+    CHECK(timing_rsp.stall_cycles() == 1u);
+
+    Rsp vector_timing_rsp;
+    vector_timing_rsp.reset();
+    const auto vector_multiply = encode_vector(0x00, 0, 2, 1, 3);
+    const auto vector_add = encode_vector(0x10, 0, 2, 3, 4);
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto instruction = i == 0 ? vector_multiply : vector_add;
+        for (unsigned byte = 0; byte < 4; ++byte)
+            vector_timing_rsp.write_imem(static_cast<std::uint16_t>(i * 4u + byte),
+                static_cast<std::uint8_t>(instruction >> ((3u - byte) * 8u)));
+    }
+    for (unsigned lane = 0; lane < 8; ++lane) {
+        vector_timing_rsp.set_vector_element(1, static_cast<std::uint8_t>(lane), 0x1000u);
+        vector_timing_rsp.set_vector_element(2, static_cast<std::uint8_t>(lane), 0x1000u);
+    }
+    vector_timing_rsp.set_pc(0);
+    vector_timing_rsp.set_halted(false);
+    CHECK(vector_timing_rsp.step());
+    CHECK(vector_timing_rsp.step());
+    CHECK(vector_timing_rsp.stall_cycles() == 3u);
 
     // RSP REGIMM link variants write the return address only when taken.
     Rsp branch_link_rsp;
