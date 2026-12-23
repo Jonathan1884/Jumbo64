@@ -5,6 +5,10 @@ namespace jumbo64::emulation {
 
 SystemBus::SystemBus(MemoryMap& map) noexcept : map_(map) {}
 
+bool SystemBus::is_mapped(std::uint32_t address) const noexcept {
+    return map_.is_mapped(address);
+}
+
 std::uint8_t SystemBus::read8(std::uint32_t address) {
     const auto shift = static_cast<unsigned>((3u - (address & 3u)) * 8u);
     if (!map_.is_mapped(address))
