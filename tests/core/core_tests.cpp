@@ -226,6 +226,15 @@ int main() {
     CHECK(execute_vector(0x32, 0, 2, 1, 8));
     CHECK(vector_rsp.vector_element(8, 1) == 0x7FFFu);
 
+    // An unrelated instruction between H and L invalidates the staged input;
+    // a low-half operation without a live H latch uses only its own 16 bits.
+    vector_rsp.set_vector_element(2, 0, 0x4000u);
+    CHECK(execute_vector(0x32, 0, 2, 0, 8));
+    CHECK(execute_vector(0x37)); // VNOP breaks the H/L pair.
+    vector_rsp.set_vector_element(2, 0, 0u);
+    CHECK(execute_vector(0x31, 0, 2, 0, 8));
+    CHECK(vector_rsp.vector_element(8, 0) == 0xFFFFu);
+
     // The single-lane divide operations also copy the selected VT vector into
     // the accumulator low slice.
     for (unsigned lane = 0; lane < 8; ++lane)
