@@ -363,6 +363,19 @@ int main() {
     CHECK(vector_timing_rsp.step());
     CHECK(vector_timing_rsp.stall_cycles() == 3u);
 
+    // RSP instruction and dependency-stall cycles advance the shared
+    // RCP scheduler at three master ticks per RSP cycle.
+    N64 rsp_clock_console;
+    const std::uint32_t rsp_nop = 0u;
+    for (unsigned byte = 0; byte < 4; ++byte)
+        rsp_clock_console.sp().rsp().write_imem(static_cast<std::uint16_t>(byte),
+            static_cast<std::uint8_t>(rsp_nop >> ((3u - byte) * 8u)));
+    rsp_clock_console.sp().rsp().set_pc(0);
+    rsp_clock_console.sp().rsp().set_halted(false);
+    CHECK(rsp_clock_console.sp().run_rsp(1) == 1u);
+    CHECK(rsp_clock_console.sp().rsp().cycle_count() == 1u);
+    CHECK(rsp_clock_console.scheduler().now() == DeviceScheduler::RcpCycleTicks);
+
     // RSP REGIMM link variants write the return address only when taken.
     Rsp branch_link_rsp;
     branch_link_rsp.reset();
