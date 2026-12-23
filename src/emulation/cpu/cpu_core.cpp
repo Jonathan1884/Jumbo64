@@ -286,7 +286,12 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     const auto simm = static_cast<std::int32_t>(std::bit_cast<std::int16_t>(immediate));
     const auto lhs = reg(rs);
     const auto rhs = reg(rt);
-    const auto effective = lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm));
+    auto effective = lhs + static_cast<std::uint64_t>(static_cast<std::int64_t>(simm));
+    const auto address_status = cp0_.status();
+    const bool user_32bit_data = (address_status & ((1ull << 1) | (1ull << 2))) == 0 &&
+        ((address_status >> 3) & 3u) == 2u && (address_status & (1ull << 5)) == 0;
+    if (user_32bit_data)
+        effective = sign_extend32(static_cast<std::uint32_t>(effective));
 
     const bool control_transfer =
         (opcode == 0x01u && (rt <= 3u || (rt >= 16u && rt <= 19u))) || opcode == 0x02u || opcode == 0x03u ||
