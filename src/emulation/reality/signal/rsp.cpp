@@ -186,13 +186,6 @@ bool Rsp::step() {
     const auto vd = static_cast<std::uint8_t>((instruction >> 6) & 31u);
     const auto function = static_cast<std::uint8_t>(instruction & 63u);
 
-    const bool is_divide_low = op == 0x12u && rs >= 16u &&
-                               (function == 0x31u || function == 0x35u);
-    const bool is_divide_high = op == 0x12u && rs >= 16u &&
-                                (function == 0x32u || function == 0x36u);
-    if (div_input_pending_ && !is_divide_low && !is_divide_high)
-        div_input_pending_ = false;
-
     std::array<bool, 32> scalar_sources{};
     std::array<bool, 32> vector_sources{};
     int scalar_destination = -1;
@@ -774,8 +767,9 @@ void Rsp::execute_vector(std::uint32_t instruction) {
             } else if (div_input_pending_) {
                 div_in_ |= source;
             } else {
-                // L without a preceding H is a zero-extended 16-bit operand.
-                div_in_ = source;
+                // L without a preceding H behaves like the single-precision
+                // form and sign-extends its 16-bit input.
+                div_in_ = static_cast<std::uint32_t>(static_cast<std::int32_t>(signed_source));
             }
             div_out_ = calculate_divide_result(div_in_, square_root);
             div_input_pending_ = false;
