@@ -1037,6 +1037,30 @@ int main() {
     CHECK((pif_console.si().status() & (1u << 3)) == 0);
     pif_console.bus().write32(0x04800018u, 0x1000u);
 
+
+    // MI_MODE uses write-one set/clear commands, and its DP acknowledge bit
+    // lowers the shared Display Processor interrupt line.
+    N64 mi_mode_console;
+    auto& mi_mode_bus = mi_mode_console.bus();
+    mi_mode_bus.write32(0x04300000u, 0x00000055u);
+    CHECK((mi_mode_bus.read32(0x04300000u) & 0x7Fu) == 0x55u);
+    mi_mode_bus.write32(0x04300000u, 1u << 8); // Set INIT_MODE (read bit 7).
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 7)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 7); // Clear INIT_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 7)) == 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 10); // Set EBUS_TEST_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 8)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 9); // Clear EBUS_TEST_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 8)) == 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 13); // Set RDRAM_REG_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 9)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 12); // Clear RDRAM_REG_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 9)) == 0);
+    mi_mode_console.mi().set_interrupt(MipsInterface::Interrupt::DisplayProcessor, true);
+    CHECK((mi_mode_bus.read32(0x04300008u) & (1u << 5)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 11); // MI_MODE lowers DP interrupt.
+    CHECK((mi_mode_bus.read32(0x04300008u) & (1u << 5)) == 0);
+
     // The 64DD RAM is a separate add-on memory range, not native RDRAM.
     Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
     with_64dd.initialize();
