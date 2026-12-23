@@ -98,10 +98,9 @@ void DisplayProcessor::process_commands() {
     if (status_ & (1u << 1)) return; // FREEZE
     const auto end = registers_[1];
     std::uint32_t safety = 0;
-    while (current_ < end && safety++ < 1'000'000u) {
+    while (current_ < end && (end - current_) >= 8u && safety++ < 1'000'000u) {
         const auto command = read_command(current_);
         const auto opcode = static_cast<std::uint8_t>(command >> 56);
-        execute_command(command);
         // Triangle commands contain additional edge/shade/texture words.
         // Skip their complete encoded payload until their rasterizer lands.
         std::uint32_t bytes = 8;
@@ -115,6 +114,11 @@ void DisplayProcessor::process_commands() {
             // desynchronize every command that follows the rectangle.
             bytes = 16u;
         }
+        // END is an exclusive FIFO boundary. Never execute or consume a
+        // command whose full encoded packet has not arrived yet.
+        if (bytes > end - current_)
+            break;
+        execute_command(command);
         current_ += bytes;
     }
     registers_[2] = current_;
