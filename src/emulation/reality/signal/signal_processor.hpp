@@ -20,8 +20,10 @@ public:
     static constexpr std::uint32_t PcRegisterSize = 0x04;
 
     using InterruptCallback = std::function<void(bool)>;
+    using CycleCallback = std::function<void(std::uint64_t)>;
 
-    explicit SignalProcessor(SystemBus& bus, InterruptCallback callback = {});
+    explicit SignalProcessor(SystemBus& bus, InterruptCallback callback = {},
+                             CycleCallback cycle_callback = {});
     [[nodiscard]] std::uint8_t read8(std::uint32_t offset) override;
     void write8(std::uint32_t offset, std::uint8_t value) override;
 
@@ -37,6 +39,7 @@ private:
     SystemBus& bus_;
     Rsp rsp_{};
     InterruptCallback interrupt_callback_{};
+    CycleCallback cycle_callback_{};
     std::uint32_t sp_mem_addr_{0};
     std::uint32_t dram_addr_{0};
     std::uint32_t read_length_{0};
