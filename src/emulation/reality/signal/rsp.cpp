@@ -91,6 +91,8 @@ void Rsp::reset() noexcept {
     gpr_ready_cycle_.fill(0);
     vector_ready_cycle_.fill(0);
     accumulator_ready_cycle_ = divider_ready_cycle_ = flags_ready_cycle_ = 0;
+    last_load_cycle_ = 0;
+    has_last_load_ = branch_bubble_pending_ = false;
     cycles_ = stall_cycles_ = 0;
     div_in_ = div_out_ = 0;
     div_input_pending_ = false;
@@ -190,6 +192,8 @@ bool Rsp::step() {
     int vector_destination = -1;
     std::uint64_t scalar_latency = 1;
     std::uint64_t vector_latency = 4;
+    bool is_memory_load = false;
+    bool is_memory_store = false;
     bool reads_accumulator = false;
     bool writes_accumulator = false;
     bool reads_vector_flags = false;
@@ -230,8 +234,8 @@ bool Rsp::step() {
     case 0x0C: case 0x0D: case 0x0E: case 0x0F:
         use_scalar(rs); scalar_destination = rt; break;
     case 0x10:
-        if (rs == 0u) { scalar_destination = rt; scalar_latency = 2; }
-        else if (rs == 4u) use_scalar(rt);
+        if (rs == 0u) { scalar_destination = rt; scalar_latency = 3; is_memory_load = true; }
+        else if (rs == 4u) { use_scalar(rt); is_memory_store = true; is_memory_load = true; }
         break;
     case 0x12:
         if (rs < 16u) {
@@ -239,19 +243,25 @@ bool Rsp::step() {
                 if (rs == 0u) use_vector(rd);
                 if (rs == 2u) reads_vector_flags = true;
                 scalar_destination = rt;
-                scalar_latency = 2;
+                scalar_latency = 3;
+                is_memory_load = true;
+                if (rs == 2u) is_memory_store = true;
             } else if (rs == 4u) {
                 use_scalar(rt);
                 vector_destination = rd;
-                vector_latency = 2;
+                vector_latency = 4;
+                is_memory_store = true;
+                is_memory_load = true;
             } else if (rs == 6u) {
                 use_scalar(rt);
                 writes_vector_flags = true;
+                is_memory_store = true;
+                is_memory_load = true;
             }
         } else if (function >= 0x30u && function <= 0x36u) {
             use_vector(rt);
             vector_destination = vd;
-            vector_latency = (function == 0x33u || function == 0x32u || function == 0x36u) ? 1u : 8u;
+            vector_latency = 4u;
             writes_accumulator = true;
             writes_divider = function == 0x30u || function == 0x31u ||
                              function == 0x34u || function == 0x35u;
@@ -274,13 +284,13 @@ bool Rsp::step() {
         }
         break;
     case 0x20: case 0x21: case 0x23: case 0x24: case 0x25:
-        use_scalar(rs); scalar_destination = rt; scalar_latency = 2; break;
+        use_scalar(rs); scalar_destination = rt; scalar_latency = 3; is_memory_load = true; break;
     case 0x28: case 0x29: case 0x2B:
-        use_scalar(rs); use_scalar(rt); break;
+        use_scalar(rs); use_scalar(rt); is_memory_store = true; break;
     case 0x32:
-        use_scalar(rs); vector_destination = rt; vector_latency = 2; break;
+        use_scalar(rs); vector_destination = rt; vector_latency = 4; is_memory_load = true; break;
     case 0x3A:
-        use_scalar(rs); use_vector(rt); break;
+        use_scalar(rs); use_vector(rt); is_memory_store = true; break;
     default:
         break;
     }
@@ -298,6 +308,30 @@ bool Rsp::step() {
         stall_cycles_ += stalled;
         cycles_ = ready_cycle;
     }
+    // Mary Jo's RSP pipeline rule: a load followed by a store two issue
+    // cycles later inserts one bubble. COP0/COP2 moves count as both.
+    if (is_memory_store && has_last_load_ && last_load_cycle_ + 2u == cycles_) {
+        ++cycles_;
+        ++stall_cycles_;
+    }
+
+    const bool consumes_taken_branch_delay = branch_bubble_pending_;
+    bool branch_taken = false;
+    const auto scalar_rs = reg(rs);
+    const auto scalar_rt = reg(rt);
+    switch (op) {
+    case 0x00: branch_taken = function == 0x08u || function == 0x09u; break;
+    case 0x01:
+        branch_taken = ((rt == 0u || rt == 16u) && signed32(scalar_rs) < 0) ||
+                       ((rt == 1u || rt == 17u) && signed32(scalar_rs) >= 0);
+        break;
+    case 0x02: case 0x03: branch_taken = true; break;
+    case 0x04: branch_taken = scalar_rs == scalar_rt; break;
+    case 0x05: branch_taken = scalar_rs != scalar_rt; break;
+    case 0x06: branch_taken = signed32(scalar_rs) <= 0; break;
+    case 0x07: branch_taken = signed32(scalar_rs) > 0; break;
+    default: break;
+    }
 
     pc_ = next_pc_;
     next_pc_ = static_cast<std::uint16_t>((next_pc_ + 4u) & 0x0FFFu);
@@ -309,7 +343,17 @@ bool Rsp::step() {
         vector_ready_cycle_[static_cast<std::size_t>(vector_destination)] = cycles_ + vector_latency;
     if (writes_accumulator) accumulator_ready_cycle_ = cycles_ + vector_latency;
     if (writes_vector_flags) flags_ready_cycle_ = cycles_ + vector_latency;
-    if (writes_divider) divider_ready_cycle_ = cycles_ + 8u;
+    if (writes_divider) divider_ready_cycle_ = cycles_ + 4u;
+    if (is_memory_load) {
+        last_load_cycle_ = cycles_;
+        has_last_load_ = true;
+    }
+    if (consumes_taken_branch_delay) {
+        branch_bubble_pending_ = false;
+        ++cycles_;
+        ++stall_cycles_;
+    }
+    if (branch_taken) branch_bubble_pending_ = true;
     ++cycles_;
     return !halted_;
 }
