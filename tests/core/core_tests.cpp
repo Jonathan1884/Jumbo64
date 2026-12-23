@@ -1289,16 +1289,18 @@ int main() {
 
     // Texture rectangle commands are 16 bytes; the second word must not be
     // interpreted as a new opcode, or the following FullSync is lost.
-    bus.write64(0x00000900u, 0x2400000000000000ull);
+    N64 rdp_console;
+    auto& rdp_bus = rdp_console.bus();
+    rdp_bus.write64(0x00000900u, 0x2400000000000000ull);
     bus.write64(0x00000908u, 0x0000000000000000ull);
     bus.write64(0x00000910u, 0x2900000000000000ull);
-    bus.write32(0x0410000Cu, 1u); // Clear XBUS_DMEM and use RDRAM.
-    const auto commands_before_rect = emulator.console().dp().commands_executed();
+    rdp_bus.write32(0x0410000Cu, 1u); // Clear XBUS_DMEM and use RDRAM.
+    const auto commands_before_rect = rdp_console.dp().commands_executed();
     bus.write32(0x04100000u, 0x00000900u);
     bus.write32(0x04100004u, 0x00000918u);
-    CHECK(emulator.console().dp().current() == 0x918u);
+    CHECK(rdp_console.dp().current() == 0x918u);
     CHECK(emulator.console().dp().commands_executed() == commands_before_rect + 2u);
-    CHECK((bus.read32(0x04300008u) & (1u << 5)) != 0);
+    CHECK((rdp_bus.read32(0x04300008u) & (1u << 5)) != 0);
 
 
     // DPC_END is exclusive: an incomplete 64-bit command remains queued
