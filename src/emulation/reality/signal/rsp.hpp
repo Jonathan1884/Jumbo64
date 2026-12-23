@@ -63,6 +63,9 @@ private:
     std::uint64_t accumulator_ready_cycle_{0};
     std::uint64_t divider_ready_cycle_{0};
     std::uint64_t flags_ready_cycle_{0};
+    std::uint64_t last_load_cycle_{0};
+    bool has_last_load_{false};
+    bool branch_bubble_pending_{false};
     std::uint64_t cycles_{0};
     std::uint64_t stall_cycles_{0};
     std::uint32_t div_in_{0};
