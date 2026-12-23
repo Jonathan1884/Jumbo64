@@ -149,6 +149,7 @@ std::string CpuDisassembler::disassemble(std::uint32_t ins, std::uint64_t pc) {
             break;
         }
         case 0x12: out << "COP2 (unusable)"; break;
+        case 0x13: out << "COP3 (unusable)"; break;
         case 0x14: branch("BEQL"); break; case 0x15: branch("BNEL"); break;
         case 0x16: out << "BLEZL r" << rs << ", 0x" << std::hex << branch_target; break;
         case 0x17: out << "BGTZL r" << rs << ", 0x" << std::hex << branch_target; break;
