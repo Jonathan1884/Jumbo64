@@ -124,18 +124,27 @@ std::string CpuDisassembler::disassemble(std::uint32_t ins, std::uint64_t pc) {
                 out << "BC1" << ((rt & 1u) ? "T" : "F") << (likely ? "L" : "")
                     << " 0x" << std::hex << branch_target;
             } else {
-                static constexpr const char* arithmetic[64] = {
+                static constexpr const char* arithmetic[16] = {
                     "ADD","SUB","MUL","DIV","SQRT","ABS","MOV","NEG",
                     "ROUND.L","TRUNC.L","CEIL.L","FLOOR.L",
                     "ROUND.W","TRUNC.W","CEIL.W","FLOOR.W"
                 };
-                if (fn < 16u) out << arithmetic[fn] << '.' << fp_format(fmt) << " f" << (fn >= 8u ? fd : fd) << ", f" << rd;
+                if (fn < 4u)
+                    out << arithmetic[fn] << '.' << fp_format(fmt) << " f" << fd << ", f" << rd << ", f" << rt;
+                else if (fn < 16u)
+                    out << arithmetic[fn] << '.' << fp_format(fmt) << " f" << fd << ", f" << rd;
                 else if (fn == 0x20u) out << "CVT.S." << fp_format(fmt) << " f" << fd << ", f" << rd;
                 else if (fn == 0x21u) out << "CVT.D." << fp_format(fmt) << " f" << fd << ", f" << rd;
                 else if (fn == 0x24u) out << "CVT.W." << fp_format(fmt) << " f" << fd << ", f" << rd;
                 else if (fn == 0x25u) out << "CVT.L." << fp_format(fmt) << " f" << fd << ", f" << rd;
-                else if (fn >= 0x30u) out << "C." << fp_format(fmt) << ".0x" << std::hex << fn << " f" << rd << ", f" << rt;
-                else out << "COP1 fmt=" << fmt << " fn=0x" << std::hex << fn;
+                else if (fn >= 0x30u) {
+                    static constexpr const char* predicates[16] = {
+                        "F","UN","EQ","UEQ","OLT","ULT","OLE","ULE",
+                        "SF","NGLE","SEQ","NGL","LT","NGE","LE","NG"
+                    };
+                    out << "C." << predicates[fn & 15u] << '.' << fp_format(fmt)
+                        << " f" << rd << ", f" << rt;
+                } else out << "COP1 fmt=" << fmt << " fn=0x" << std::hex << fn;
             }
             break;
         }
