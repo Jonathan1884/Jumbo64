@@ -1001,6 +1001,10 @@ int main() {
     CHECK(cpu.step());
     CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
     CHECK(((cpu.cp0().cause() >> 28) & 3u) == 0u);
+    bus.write32(0x00000180u, 0x24030007u); // ADDIU r3,r0,7 in kernel handler.
+    CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 7u);
+    CHECK(cpu.pc() == 0xFFFFFFFF80000184ull);
 
     // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
     cpu.reset();
