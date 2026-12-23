@@ -813,7 +813,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         // MPEG DCT round and inverse-quantization operations.
         case 0x02: case 0x0A: { // VRNDP / VRNDN.
             const auto current = accumulator_[lane];
-            const bool should_add = function == 0x0Au ? current < 0 : current > 0;
+            const bool should_add = function == 0x0Au ? current < 0 : current >= 0;
             if (should_add) {
                 const auto operand = sr * (vs == 1u ? 65536ll : 1ll);
                 accumulator_[lane] = wrap48(current + operand);
