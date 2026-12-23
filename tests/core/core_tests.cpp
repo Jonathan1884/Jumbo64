@@ -997,7 +997,7 @@ int main() {
 
     // User-mode CP0 access without CU0 raises Coprocessor Unusable (CE=0).
     cpu.reset();
-    cpu.cp0().write(12, 1ull << 3); // KSU=user, CU0 clear.
+    cpu.cp0().write(12, 2ull << 3); // KSU=10 (user), CU0 clear.
     cpu.cp0().write(2, 0x47u); // EntryLo0: physical page 0x1000, V+D+G.
     cpu.cp0().write(3, 0x47u);
     cpu.cp0().write(10, 0u);
