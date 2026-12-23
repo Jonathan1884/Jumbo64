@@ -1,5 +1,6 @@
 #include "device_scheduler.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -42,16 +43,20 @@ bool DeviceScheduler::cancel(EventId id) {
 }
 
 void DeviceScheduler::run_until(Tick target) {
-    if (target < now_) throw std::invalid_argument("Scheduler cannot run backwards");
+    // Device callbacks may synchronously advance another device (for example,
+    // an RSP step advancing the shared RCP clock). Keep the timeline monotonic
+    // across nested run_until calls instead of rewinding to an outer target.
+    target = std::max(target, now_);
     while (!events_.empty() && events_.top().timestamp <= target) {
         Event event = events_.top();
         events_.pop();
-        now_ = event.timestamp;
+        now_ = std::max(now_, event.timestamp);
         pending_.erase(event.id);
         if (cancelled_.erase(event.id) != 0) continue;
         event.callback();
+        target = std::max(target, now_);
     }
-    now_ = target;
+    now_ = std::max(now_, target);
 }
 
 void DeviceScheduler::reset() noexcept {
