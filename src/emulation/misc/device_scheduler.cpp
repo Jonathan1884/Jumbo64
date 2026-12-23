@@ -9,9 +9,7 @@ namespace jumbo64::emulation {
 
 DeviceScheduler::EventId DeviceScheduler::schedule_at(Tick timestamp, Callback callback) {
     if (!callback) throw std::invalid_argument("Scheduler callback must be valid");
-    // Nested device callbacks can discover an event after the shared clock has
-    // advanced. Such an event is due immediately; never move time backwards.
-    timestamp = std::max(timestamp, now_);
+    if (timestamp < now_) throw std::invalid_argument("Cannot schedule an event in the past");
     if (next_id_ == 0) throw std::overflow_error("Scheduler event ID overflow");
 
     const auto id = next_id_++;

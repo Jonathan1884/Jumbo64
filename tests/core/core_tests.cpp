@@ -613,17 +613,18 @@ int main() {
 
     std::vector<int> order;
     auto& scheduler = emulator.console().scheduler();
+    const auto scheduler_base = scheduler.now();
     [[maybe_unused]] const auto first_event =
-        scheduler.schedule_at(12, [&] { order.push_back(2); });
+        scheduler.schedule_at(scheduler_base + 12, [&] { order.push_back(2); });
     [[maybe_unused]] const auto earlier_event =
-        scheduler.schedule_at(5, [&] { order.push_back(1); });
-    const auto cancelled = scheduler.schedule_at(12, [&] { order.push_back(99); });
+        scheduler.schedule_at(scheduler_base + 5, [&] { order.push_back(1); });
+    const auto cancelled = scheduler.schedule_at(scheduler_base + 12, [&] { order.push_back(99); });
     CHECK(scheduler.cancel(cancelled));
-    scheduler.run_until(11);
+    scheduler.run_until(scheduler_base + 11);
     CHECK((order == std::vector<int>{1}));
-    scheduler.run_until(12);
+    scheduler.run_until(scheduler_base + 12);
     CHECK((order == std::vector<int>{1, 2}));
-    CHECK(scheduler.now() == 12);
+    CHECK(scheduler.now() == scheduler_base + 12);
 
     emulator.reset();
     CHECK(emulator.console().bus().read32(0) == 0);
@@ -1056,6 +1057,734 @@ int main() {
     CHECK(clock_console.cpu().cp0().read(9) == 1u);
 
     // Context only accepts PTEBase writes; BadVPN2 is updated by BadVAddr.
+    cpu.cp0().write(4, 0xFF800000u);
+    cpu.cp0().set_bad_vaddr(0x12345000u);
+    CHECK(cpu.cp0().read(4) == (0xFF800000u | ((0x12345000u >> 9) & 0x007FFFF0u)));
+    cpu.cp0().write(4, 0x0000000Fu);
+    CHECK((cpu.cp0().read(4) & 0xFu) == 0u);
+
+    // An unusable COP1 branch must not leak a phantom delay slot into the
+    // exception handler. A second exception there must have BD clear.
+    cpu.reset();
+    cpu.cp0().write(12, 0); // Kernel mode, BEV clear, CU1 disabled.
+    bus.write32(0x00001000u, 0x45000001u); // BC1F +1, raises Coprocessor Unusable.
+    bus.write32(0x00000180u, 0x0000000Cu); // SYSCALL at the general exception vector.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 1u);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::SystemCall);
+    CHECK((cpu.cp0().cause() & (1ull << 31)) == 0u);
+
+    // Absent COP2 operations raise Coprocessor Unusable with CE=2,
+    // including vector load/store encodings.
+    cpu.reset();
+    bus.write32(0x00001000u, 0x48400000u); // COP2.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 2u);
+    cpu.reset();
+    bus.write32(0x00001000u, 0xC8220000u); // LWC2 r2,0(r1).
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 2u);
+    cpu.reset();
+    bus.write32(0x00001000u, 0x4C000000u); // COP3.
+    cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 3u);
+
+    // User-mode CP0 access without CU0 raises Coprocessor Unusable (CE=0).
+    cpu.reset();
+    cpu.cp0().write(12, 2ull << 3); // KSU=10 (user), CU0 clear.
+    cpu.cp0().write(2, 0x47u); // EntryLo0: physical page 0x1000, V+D+G.
+    cpu.cp0().write(3, 0x47u);
+    cpu.cp0().write(10, 0u);
+    cpu.cp0().write(0, 0u);
+    cpu.cp0().tlb_write_indexed();
+    bus.write32(0x00001000u, 0x40026000u); // MFC0 r2, Status.
+    cpu.set_pc(0x00000000u);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 28) & 3u) == 0u);
+    bus.write32(0x00000180u, 0x24030007u); // ADDIU r3,r0,7 in kernel handler.
+    CHECK(cpu.step());
+    CHECK(cpu.reg(3) == 7u);
+    CHECK(cpu.pc() == 0xFFFFFFFF80000184ull);
+
+    // CP0 Status IsC/SwC bits control isolation through normal CPU loads/stores.
+    cpu.reset();
+    bus.write32(0x00008000u, 0x12345678u);
+    CHECK(cpu.caches().read32(0x00008000u) == 0x12345678u); // Prime the D-cache tag.
+    cpu.set_reg(1, 0x80008000u);
+    cpu.set_reg(2, 0x00410000u); // BEV + IsC, SwC=0 selects D-cache
+    cpu.set_reg(3, 0xCAFED00Du);
+    cpu.set_reg(4, 0x00400000u); // Clear IsC
+    const std::uint32_t isolation_program[] = {
+        0x40826000u, // MTC0 r2, Status
+        0xAC230000u, // SW r3, 0(r1) while isolated
+        0x40846000u, // MTC0 r4, Status
+        0x8C250000u  // LW r5, 0(r1) from the modified cache line
+    };
+    for (std::size_t i = 0; i < std::size(isolation_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), isolation_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (int i = 0; i < 4; ++i) CHECK(cpu.step());
+    CHECK(bus.read32(0x00008000u) == 0x12345678u);
+    // LW sign-extends bit 31 into the VR4300's 64-bit GPR.
+    CHECK(cpu.reg(5) == 0xFFFFFFFFCAFED00Dull);
+
+    // VR4300 CACHE Index_Load_Tag / Index_Store_Tag and CP0 TagLo/TagHi.
+    cpu.caches().reset();
+    bus.write32(0x0010C000u, 0x10203040u);
+    CHECK(cpu.caches().fetch32(0x0010C000u) == 0x10203040u);
+    std::uint32_t tag_lo = 0;
+    cpu.caches().operate(0x04u, 0x0010C000u, &tag_lo);
+    CHECK(tag_lo == (((0x0010C000u >> 4) & 0x0FFFFF00u) | 0x80u));
+    tag_lo = ((0x00110000u >> 4) & 0x0FFFFF00u) | 0x80u;
+    cpu.caches().operate(0x08u, 0x0010C000u, &tag_lo);
+    tag_lo = 0;
+    cpu.caches().operate(0x04u, 0x0010C000u, &tag_lo);
+    CHECK(tag_lo == (((0x00110000u >> 4) & 0x0FFFFF00u) | 0x80u));
+
+    cpu.caches().reset();
+    bus.write32(0x0010E000u, 0x55667788u);
+    CHECK(cpu.caches().read32(0x0010E000u) == 0x55667788u);
+    tag_lo = 0;
+    cpu.caches().operate(0x05u, 0x0010E000u, &tag_lo);
+    CHECK(tag_lo == (((0x0010E000u >> 4) & 0x0FFFFF00u) | 0xC0u));
+    tag_lo = ((0x00110000u >> 4) & 0x0FFFFF00u) | 0xC0u;
+    cpu.caches().operate(0x09u, 0x0010E000u, &tag_lo);
+    tag_lo = 0;
+    cpu.caches().operate(0x05u, 0x0010E000u, &tag_lo);
+    CHECK(tag_lo == (((0x00110000u >> 4) & 0x0FFFFF00u) | 0xC0u));
+
+    CpuRegisters tag_registers;
+    tag_registers.reset();
+    tag_registers.write(28, 0xFFFFFFFFu);
+    tag_registers.write(29, 0xFFFFFFFFu);
+    CHECK(tag_registers.read(28) == 0x0FFFFFC0u);
+    CHECK(tag_registers.read(29) == 0u);
+    CHECK(tag_registers.read(26) == 0u && tag_registers.read(27) == 0u);
+
+    // VR4300 cache geometries differ: I-cache lines are 32 bytes while
+    // D-cache lines are 16 bytes. External writes within a cached line remain
+    // invisible until invalidation; writes to the next line are fetched fresh.
+    cpu.caches().reset();
+    bus.write32(0x00010000u, 0x11223344u);
+    bus.write32(0x0001001Cu, 0x55667788u);
+    CHECK(cpu.caches().fetch32(0x00010000u) == 0x11223344u);
+    bus.write32(0x0001001Cu, 0xAABBCCDDu);
+    bus.write32(0x00010020u, 0xDEADBEEFu);
+    CHECK(cpu.caches().fetch32(0x0001001Cu) == 0x55667788u);
+    CHECK(cpu.caches().fetch32(0x00010020u) == 0xDEADBEEFu);
+
+    cpu.caches().reset();
+    bus.write32(0x00012000u, 0x01020304u);
+    bus.write32(0x0001200Cu, 0x11121314u);
+    bus.write32(0x00012010u, 0x21222324u);
+    CHECK(cpu.caches().read32(0x00012000u) == 0x01020304u);
+    bus.write32(0x0001200Cu, 0xA1A2A3A4u);
+    bus.write32(0x00012010u, 0xB1B2B3B4u);
+    CHECK(cpu.caches().read32(0x0001200Cu) == 0x11121314u);
+    CHECK(cpu.caches().read32(0x00012010u) == 0xB1B2B3B4u);
+
+    // D-cache is write-back: bus memory is updated on explicit writeback
+    // or dirty-line eviction, not immediately on every cached store.
+    cpu.caches().reset();
+    bus.write32(0x00002000u, 0x11111111u);
+    cpu.caches().write32(0x00002000u, 0xAABBCCDDu);
+    CHECK(bus.read32(0x00002000u) == 0x11111111u);
+    cpu.caches().operate(0x19u, 0x00002000u); // Hit writeback
+    CHECK(bus.read32(0x00002000u) == 0xAABBCCDDu);
+    cpu.caches().write32(0x00002000u, 0x55667788u);
+    cpu.caches().operate(0x15u, 0x00002000u); // Hit writeback invalidate
+    CHECK(bus.read32(0x00002000u) == 0x55667788u);
+    CHECK(cpu.caches().read32(0x00002000u) == 0x55667788u);
+
+    // Dirty eviction writes the old line back before reusing its direct-map slot.
+    cpu.caches().reset();
+    bus.write32(0x00004000u, 0x01020304u);
+    cpu.caches().write32(0x00004000u, 0xDEADBEEFu);
+    cpu.caches().read32(0x00006000u); // Same D-cache index, different tag
+    CHECK(bus.read32(0x00004000u) == 0xDEADBEEFu);
+
+    // Isolated D-cache accesses modify cache data only; they never touch RDRAM.
+    cpu.caches().reset();
+    bus.write32(0x00008000u, 0x12345678u);
+    CHECK(cpu.caches().read32(0x00008000u) == 0x12345678u); // Preserve a valid tag.
+    cpu.caches().set_isolation(true, false);
+    cpu.caches().write32(0x00008000u, 0xCAFEBABEu);
+    CHECK(bus.read32(0x00008000u) == 0x12345678u);
+    CHECK(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu);
+    cpu.caches().set_isolation(false, false);
+    CHECK(cpu.caches().read32(0x00008000u) == 0xCAFEBABEu); // Existing valid tag remains intact.
+    cpu.caches().operate(0x15u, 0x00008000u);
+    CHECK(bus.read32(0x00008000u) == 0x12345678u); // Isolated writes were not dirty.
+
+    // SwC selects the instruction-cache array while IsC is active.
+    cpu.caches().reset();
+    bus.write32(0x00009000u, 0x0BADF00Du);
+    CHECK(cpu.caches().fetch32(0x00009000u) == 0x0BADF00Du); // Prime the I-cache tag.
+    cpu.caches().set_isolation(true, true);
+    cpu.caches().write32(0x00009000u, 0x13579BDFu);
+    CHECK(cpu.caches().read32(0x00009000u) == 0x13579BDFu);
+    CHECK(bus.read32(0x00009000u) == 0x0BADF00Du);
+    cpu.caches().set_isolation(false, false);
+    CHECK(cpu.caches().fetch32(0x00009000u) == 0x13579BDFu); // Existing valid tag remains intact.
+
+    // I-cache remains stale until its line is explicitly invalidated.
+    cpu.caches().reset();
+    bus.write32(0x0000A000u, 0x11223344u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    bus.write32(0x0000A000u, 0xA1B2C3D4u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0x11223344u);
+    cpu.caches().operate(0x10u, 0x0000A000u);
+    CHECK(cpu.caches().fetch32(0x0000A000u) == 0xA1B2C3D4u);
+
+    // Hit invalidate/fill must discard a stale I-cache line and fetch fresh data.
+    cpu.caches().reset();
+    bus.write32(0x0000B000u, 0x01020304u);
+    CHECK(cpu.caches().fetch32(0x0000B000u) == 0x01020304u);
+    bus.write32(0x0000B000u, 0xAABBCCDDu);
+    cpu.caches().operate(0x14u, 0x0000B000u);
+    CHECK(cpu.caches().fetch32(0x0000B000u) == 0xAABBCCDDu);
+
+    // CPU COP1 transfer and arithmetic opcodes are wired to the FPU register file.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22)); // CU1 + BEV.
+    cpu.set_reg(1, std::bit_cast<std::uint32_t>(1.5f));
+    cpu.set_reg(2, std::bit_cast<std::uint32_t>(2.25f));
+    const std::uint32_t cpu_cop1_program[] = {
+        (0x11u << 26) | (4u << 21) | (1u << 16) | (1u << 11), // MTC1 r1,f1
+        (0x11u << 26) | (4u << 21) | (2u << 16) | (2u << 11), // MTC1 r2,f2
+        (0x11u << 26) | (16u << 21) | (2u << 16) | (1u << 11) | (3u << 6), // ADD.S f3,f1,f2
+        (0x11u << 26) | (3u << 16) | (3u << 11) // MFC1 r3,f3
+    };
+    for (std::size_t i = 0; i < std::size(cpu_cop1_program); ++i)
+        bus.write32(code_base + static_cast<std::uint32_t>(i * 4), cpu_cop1_program[i]);
+    cpu.set_pc(virtual_code_base);
+    for (std::size_t i = 0; i < std::size(cpu_cop1_program); ++i) CHECK(cpu.step());
+    CHECK(cpu.reg(3) == std::bit_cast<std::uint32_t>(3.75f));
+
+    // A floating-point exception in a branch delay slot records the branch PC and BD bit.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22)); // CU1 + BEV.
+    cpu.fpu().write_control(31, 1u << 11); // Enable Invalid Operation.
+    cpu.fpu().write_single(1, false, 0u);
+    cpu.fpu().write_single(2, false, 0u);
+    const auto cpu_div_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                           (1u << 11) | (3u << 6) | 0x03u;
+    bus.write32(code_base, 0x10000001u); // BEQ r0,r0,+1
+    bus.write32(code_base + 4u, cpu_div_s);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step());
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
+    CHECK(cpu.cp0().epc() == virtual_code_base);
+    CHECK((cpu.cp0().cause() & (1ull << 31)) != 0); // BD
+    CHECK((cpu.cp0().cause() & (31ull << 2)) == (15ull << 2)); // ExcCode FPE
+    CHECK(cpu.fpu().exception_enabled());
+
+    // CTC1 writing a pending enabled cause immediately enters the FPE handler.
+    cpu.reset();
+    cpu.cp0().write(12, (1ull << 29) | (1ull << 22));
+    cpu.set_reg(1, (1ull << 16) | (1ull << 11)); // Invalid Cause + Invalid Enable.
+    const auto ctc1_pending = (0x11u << 26) | (0x06u << 21) | (1u << 16) | (31u << 11);
+    bus.write32(code_base, ctc1_pending);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::FloatingPoint);
+    CHECK(((cpu.cp0().cause() >> 2) & 31u) == 15u);
+    CHECK((cpu.fpu().read_control(31) & (1u << 16)) != 0);
+
+    // COP1 is unusable when Status.CU1 is clear.
+    cpu.reset();
+    cpu.cp0().write(12, 1ull << 22); // BEV, CU1 disabled.
+    bus.write32(code_base, cpu_div_s);
+    cpu.set_pc(virtual_code_base);
+    CHECK(cpu.step());
+    CHECK(cpu.exception() == Cpu::Exception::CoprocessorUnusable);
+    CHECK(((cpu.cp0().cause() >> 2) & 31u) == 11u);
+
+    emulator.shutdown();
+    CHECK(!emulator.is_initialized());
+
+    // VR4300 COP1 register formats, arithmetic and condition-code comparisons.
+    CpuFpu fpu;
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(1.5f));
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(2.25f));
+    const auto cop1_add_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                            (1u << 11) | (3u << 6) | 0x00u;
+    CHECK(fpu.execute(cop1_add_s, false));
+    CHECK(std::bit_cast<float>(fpu.read_single(3, false)) == 3.75f);
+    const auto cop1_cmp_lt_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                               (1u << 11) | 0x34u;
+    CHECK(fpu.execute(cop1_cmp_lt_s, false));
+    CHECK(fpu.condition());
+    fpu.write_double(4, false, std::bit_cast<std::uint64_t>(12.5));
+    CHECK(std::bit_cast<double>(fpu.read_double(4, false)) == 12.5);
+    // FR=0 double-precision destinations must use an even FGR.
+    const auto cvt_d_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (6u << 6) | 0x21u;
+    CHECK(fpu.execute(cvt_d_s, false));
+    CHECK(std::bit_cast<double>(fpu.read_double(6, false)) == 1.5);
+    const auto cvt_s_d = (0x11u << 26) | (17u << 21) | (4u << 11) | (6u << 6) | 0x20u;
+    CHECK(fpu.execute(cvt_s_d, false));
+    CHECK(std::bit_cast<float>(fpu.read_single(6, false)) == 12.5f);
+    fpu.write_control(31, (1u << 24) | (1u << 25)); // FS is bit 24; bit 25 is reserved.
+    CHECK((fpu.read_control(31) & (1u << 24)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 25)) == 0);
+    CHECK(fpu.read_control(0) == 0x00000B00u && fpu.read_control(1) == 0);
+
+    // FR=0 double values are assembled from even/odd FGR low words.
+    fpu.reset();
+    const std::uint64_t paired_value = 0x4029000000000000ull;
+    fpu.write_double(4, false, paired_value);
+    CHECK(static_cast<std::uint32_t>(fpu.read_fpr(4)) == 0x00000000u);
+    CHECK(static_cast<std::uint32_t>(fpu.read_fpr(5)) == 0x40290000u);
+    CHECK(fpu.read_double(4, false) == paired_value);
+    fpu.write_double(5, true, 0x4004000000000000ull);
+    CHECK(fpu.read_double(5, true) == 0x4004000000000000ull);
+
+    // Complete fixed-point conversion family: CVT, ROUND, TRUNC, CEIL, FLOOR.
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2.75f));
+    const auto cvt_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (7u << 6) | 0x24u;
+    CHECK(fpu.execute(cvt_w_s, false));
+    CHECK(fpu.read_single(7, false) == 3u); // RN, ties-to-even.
+    const auto trunc_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (8u << 6) | 0x0Du;
+    CHECK(fpu.execute(trunc_w_s, false));
+    CHECK(fpu.read_single(8, false) == 2u);
+    const auto ceil_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (9u << 6) | 0x0Eu;
+    CHECK(fpu.execute(ceil_w_s, false));
+    CHECK(fpu.read_single(9, false) == 3u);
+    const auto floor_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (10u << 6) | 0x0Fu;
+    CHECK(fpu.execute(floor_w_s, false));
+    CHECK(fpu.read_single(10, false) == 2u);
+    const auto round_l_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (12u << 6) | 0x08u;
+    CHECK(fpu.execute(round_l_s, false));
+    CHECK(fpu.read_double(12, false) == 3u);
+
+    // CVT.S.S and CVT.D.D are reserved-format combinations on the VR4300.
+    fpu.reset();
+    const auto cvt_s_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (2u << 6) | 0x20u;
+    CHECK(fpu.execute(cvt_s_s, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+
+    // ROUND.W uses round-to-nearest-even regardless of the FCR31 RM setting.
+    fpu.reset();
+    fpu.write_control(31, 1u); // RM=round toward zero.
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2.5f));
+    const auto round_w_s = (0x11u << 26) | (16u << 21) | (1u << 11) | (2u << 6) | 0x0Cu;
+    CHECK(fpu.execute(round_w_s, false));
+    CHECK(fpu.read_single(2, false) == 2u); // Exact tie to even.
+
+    // Integer-format sources convert to both IEEE formats.
+    fpu.write_single(13, false, 42u);
+    const auto cvt_s_w = (0x11u << 26) | (20u << 21) | (13u << 11) | (15u << 6) | 0x20u;
+    CHECK(fpu.execute(cvt_s_w, false));
+    CHECK(std::bit_cast<float>(fpu.read_single(15, false)) == 42.0f);
+    fpu.write_double(14, false, 1234567890123ull);
+    const auto cvt_d_l = (0x11u << 26) | (21u << 21) | (14u << 11) | (16u << 6) | 0x21u;
+    CHECK(fpu.execute(cvt_d_l, false));
+    CHECK(std::bit_cast<double>(fpu.read_double(16, false)) == 1234567890123.0);
+
+    // Masked exceptions set sticky Flags; enabled exceptions trap and suppress the destination write.
+    fpu.reset();
+    fpu.write_single(1, false, 0u);
+    fpu.write_single(2, false, 0u);
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    const auto div_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                       (1u << 11) | (3u << 6) | 0x03u;
+    CHECK(fpu.execute(div_s, false));
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0); // Invalid Cause.
+    CHECK((fpu.read_control(31) & (1u << 6)) != 0);  // Sticky Invalid Flag.
+    CHECK(!fpu.exception_enabled());
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(1.0f));
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(1.0f));
+    const auto add_valid_s = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                             (1u << 11) | (4u << 6) | 0x00u;
+    CHECK(fpu.execute(add_valid_s, false));
+    CHECK((fpu.read_control(31) & 0x0003F000u) == 0); // Cause is per-operation.
+    CHECK((fpu.read_control(31) & (1u << 6)) != 0); // Flags remain sticky.
+    fpu.write_control(31, 1u << 11); // Enable Invalid.
+    fpu.write_single(1, false, 0u);
+    fpu.write_single(2, false, 0u); // 0.0 / 0.0 raises Invalid.
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    CHECK(fpu.execute(div_s, false));
+    CHECK(fpu.exception_enabled());
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0);
+    CHECK(fpu.read_single(3, false) == 0xDEADBEEFu); // Trapped op did not commit.
+    fpu.write_control(31, 0);
+    CHECK(!fpu.exception_enabled());
+
+    // FS flushes denormal results to the directed-rounding minimum normal or signed zero.
+    fpu.reset();
+    fpu.write_control(31, 1u << 24);
+    fpu.write_single(1, false, 0x00800000u); // Smallest positive normal.
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(0.5f));
+    const auto multiply_subnormal = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                    (1u << 11) | (3u << 6) | 0x02u;
+    CHECK(fpu.execute(multiply_subnormal, false));
+    CHECK(fpu.read_single(3, false) == 0u);
+    CHECK((fpu.read_control(31) & (1u << 13)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 12)) != 0);
+
+    // Unsupported COP1 operations use the VR4300 Unimplemented Operation cause.
+    fpu.reset();
+    const auto unsupported = (0x11u << 26) | (16u << 21) | (1u << 11) | 0x1Fu;
+    CHECK(fpu.execute(unsupported, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+    CHECK(fpu.exception_enabled());
+
+    // Quiet NaNs and denormal operands follow the VR4300 unimplemented-operation rules.
+    fpu.reset();
+    fpu.write_single(1, false, 0x7FC00000u); // Quiet NaN.
+    fpu.write_single(2, false, std::bit_cast<std::uint32_t>(1.0f));
+    const auto compare_unordered = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                   (1u << 11) | 0x31u; // C.UN.S
+    CHECK(fpu.execute(compare_unordered, false));
+    CHECK(fpu.condition());
+    CHECK((fpu.read_control(31) & (1u << 17)) == 0);
+    const auto compare_ordered_less = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                      (1u << 11) | 0x34u; // C.OLT.S
+    CHECK(fpu.execute(compare_ordered_less, false));
+    CHECK((fpu.read_control(31) & (1u << 16)) != 0);
+    CHECK((fpu.read_control(31) & (1u << 17)) == 0);
+
+    fpu.reset();
+    fpu.write_single(1, false, 1u); // Denormal source.
+    fpu.write_single(2, false, 0u);
+    fpu.write_single(3, false, 0xDEADBEEFu);
+    const auto add_denormal_input = (0x11u << 26) | (16u << 21) | (2u << 16) |
+                                    (1u << 11) | (3u << 6) | 0x00u;
+    CHECK(fpu.execute(add_denormal_input, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+    CHECK(fpu.read_single(3, false) == 0xDEADBEEFu);
+
+    // Integer conversion overflow is an unimplemented operation on the VR4300.
+    fpu.reset();
+    fpu.write_single(1, false, std::bit_cast<std::uint32_t>(2147483648.0f));
+    CHECK(fpu.execute(cvt_w_s, false));
+    CHECK((fpu.read_control(31) & (1u << 17)) != 0);
+
+    // Cartridge normalization, physical ROM mapping and experimental HLE entry.
+    std::vector<std::uint8_t> synthetic_rom(0x2000u, 0u);
+    synthetic_rom[0] = 0x80u; synthetic_rom[1] = 0x37u;
+    synthetic_rom[2] = 0x12u; synthetic_rom[3] = 0x40u;
+    const char synthetic_title[] = "JUMBO64 BOOT TEST";
+    for (std::size_t i = 0; i < sizeof(synthetic_title) - 1; ++i)
+        synthetic_rom[0x20u + i] = static_cast<std::uint8_t>(synthetic_title[i]);
+    synthetic_rom[0x3Eu] = 'E';
+    synthetic_rom[0x10u] = 0x12u;
+    synthetic_rom[0x11u] = 0x34u;
+    synthetic_rom[0x12u] = 0x56u;
+    synthetic_rom[0x13u] = 0x78u;
+    synthetic_rom[0x1000u] = 0x24u; // ADDIU r1,r0,42 in the second-stage boot image.
+    synthetic_rom[0x1001u] = 0x01u;
+    synthetic_rom[0x1002u] = 0x00u;
+    synthetic_rom[0x1003u] = 0x2Au;
+    N64 cartridge_console;
+    cartridge_console.load_cartridge(synthetic_rom);
+    CHECK(cartridge_console.cartridge_loaded());
+    CHECK(cartridge_console.cartridge().size() == 0x2000u);
+    CHECK(cartridge_console.cartridge().title() == "JUMBO64 BOOT TEST");
+    CHECK(cartridge_console.cartridge().country_code() == 'E');
+    CHECK(cartridge_console.cartridge().crc1() == 0x12345678u);
+    CHECK(cartridge_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    CHECK(cartridge_console.bus().read32(Cartridge::BaseAddress + 0x1000u) == 0x2401002Au);
+    cartridge_console.boot_cartridge_hle();
+    CHECK(cartridge_console.cpu().pc() == 0xFFFFFFFF80000400ull);
+    CHECK(cartridge_console.bus().read32(0x00000400u) == 0x2401002Au);
+    CHECK(cartridge_console.cpu().step());
+    CHECK(cartridge_console.cpu().reg(1) == 42u);
+
+    auto v64_image = synthetic_rom;
+    for (std::size_t i = 0; i + 1 < v64_image.size(); i += 2)
+        std::swap(v64_image[i], v64_image[i + 1]);
+    N64 v64_console;
+    v64_console.load_cartridge(std::move(v64_image));
+    CHECK(v64_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    auto n64_image = synthetic_rom;
+    for (std::size_t i = 0; i + 3 < n64_image.size(); i += 4) {
+        std::swap(n64_image[i], n64_image[i + 3]);
+        std::swap(n64_image[i + 1], n64_image[i + 2]);
+    }
+    N64 n64_console;
+    n64_console.load_cartridge(std::move(n64_image));
+    CHECK(n64_console.bus().read32(Cartridge::BaseAddress) == 0x80371240u);
+    cartridge_console.eject_cartridge();
+    CHECK(!cartridge_console.cartridge_loaded());
+
+    // PIF window exposes writable PIF RAM while the absent boot ROM remains open bus.
+    N64 pif_console;
+    CHECK(pif_console.bus().read8(0x1FC00000u) == 0xFFu);
+    CHECK(!pif_console.io().boot_rom_available());
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0u);
+    pif_console.bus().write8(0x1FC007C0u, 0x5Au);
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0x5Au);
+    pif_console.bus().write8(0x1FC007FFu, 0xA5u);
+    CHECK(pif_console.bus().read8(0x1FC007FFu) == 0xA5u);
+    pif_console.reset();
+    CHECK(pif_console.bus().read8(0x1FC007C0u) == 0u);
+
+
+    // SI DMA moves exactly 64 bytes between RDRAM and PIF RAM and raises
+    // the Serial interrupt when the transfer completes.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        pif_console.bus().write8(0x00002000u + i, static_cast<std::uint8_t>(i ^ 0x5Au));
+    pif_console.bus().write32(0x04800000u, 0x00002000u); // SI_DRAM_ADDR.
+    pif_console.bus().write32(0x04800010u, SerialInterface::PifRamAddress); // DRAM -> PIF.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        CHECK(pif_console.io().ram(static_cast<std::uint8_t>(i)) == static_cast<std::uint8_t>(i ^ 0x5Au));
+    CHECK((pif_console.si().status() & 0x1000u) != 0);
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) != 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u); // Clear SI interrupt.
+    CHECK((pif_console.si().status() & 0x1000u) == 0);
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) == 0);
+
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        pif_console.bus().write8(0x1FC007C0u + i, static_cast<std::uint8_t>(0xA0u + i));
+    pif_console.bus().write32(0x04800000u, 0x00002100u);
+    pif_console.bus().write32(0x04800004u, SerialInterface::PifRamAddress); // PIF -> DRAM.
+    for (std::uint32_t i = 0; i < SerialInterface::PifRamSize; ++i)
+        CHECK(pif_console.bus().read8(0x00002100u + i) == static_cast<std::uint8_t>(0xA0u + i));
+    CHECK((pif_console.bus().read32(0x04300008u) & (1u << 1)) != 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u);
+
+    pif_console.bus().write32(0x04800004u, 0x1FC00000u); // Invalid PIF address.
+    CHECK((pif_console.si().status() & (1u << 3)) != 0);
+    pif_console.bus().write32(0x04800018u, 1u << 3); // Clear DMA error.
+    CHECK((pif_console.si().status() & (1u << 3)) == 0);
+    pif_console.bus().write32(0x04800018u, 0x1000u);
+
+
+    // MI_MODE uses write-one set/clear commands, and its DP acknowledge bit
+    // lowers the shared Display Processor interrupt line.
+    N64 mi_mode_console;
+    auto& mi_mode_bus = mi_mode_console.bus();
+    mi_mode_bus.write32(0x04300000u, 0x00000055u);
+    CHECK((mi_mode_bus.read32(0x04300000u) & 0x7Fu) == 0x55u);
+    mi_mode_bus.write32(0x04300000u, 1u << 8); // Set INIT_MODE (read bit 7).
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 7)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 7); // Clear INIT_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 7)) == 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 10); // Set EBUS_TEST_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 8)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 9); // Clear EBUS_TEST_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 8)) == 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 13); // Set RDRAM_REG_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 9)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 12); // Clear RDRAM_REG_MODE.
+    CHECK((mi_mode_bus.read32(0x04300000u) & (1u << 9)) == 0);
+    mi_mode_console.mi().set_interrupt(MipsInterface::Interrupt::DisplayProcessor, true);
+    CHECK((mi_mode_bus.read32(0x04300008u) & (1u << 5)) != 0);
+    mi_mode_bus.write32(0x04300000u, 1u << 11); // MI_MODE lowers DP interrupt.
+    CHECK((mi_mode_bus.read32(0x04300008u) & (1u << 5)) == 0);
+
+
+    // BEV selects the uncached exception vectors; TLB refill vectors differ
+    // between 32-bit compatibility and 64-bit kernel addressing.
+    N64 vector_console;
+    auto& vector_cpu = vector_console.cpu();
+    vector_cpu.set_pc(0x00002000u); // KUSEG VPN not covered by reset's zeroed TLB entries.
+    CHECK(vector_cpu.step());
+    CHECK(vector_cpu.exception() == Cpu::Exception::TlbLoad);
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00200ull);
+    vector_cpu.reset();
+    vector_cpu.cp0().write(12, (1ull << 22) | (1ull << 7)); // BEV + KX.
+    vector_cpu.set_pc(0x00002000u);
+    CHECK(vector_cpu.step());
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00280ull);
+    vector_cpu.reset();
+    vector_console.bus().write32(0x00001000u, 0x0000000Cu); // SYSCALL.
+    vector_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(vector_cpu.step());
+    CHECK(vector_cpu.pc() == 0xFFFFFFFFBFC00380ull);
+
+    // The 64DD RAM is a separate add-on memory range, not native RDRAM.
+    Emulator with_64dd({Region::PAL, 4 * 1024 * 1024, true});
+    with_64dd.initialize();
+    CHECK(with_64dd.console().rdram_size() == 4 * 1024 * 1024);
+    CHECK(with_64dd.console().has_64dd());
+    CHECK(with_64dd.console().disk_drive()->expansion_ram_size() == 4 * 1024 * 1024);
+    with_64dd.console().bus().write32(0x00400000u, 0xA1B2C3D4u);
+    CHECK(with_64dd.console().bus().read32(0x00400000u) == 0xA1B2C3D4u);
+    CHECK(with_64dd.console().bus().read32(0x00000000u) == 0);
+    with_64dd.reset();
+    CHECK(with_64dd.console().bus().read32(0x00400000u) == 0);
+    with_64dd.shutdown();
+
+    bool rejected_8mb_native = false;
+    try {
+        Emulator invalid({Region::NTSC, 8 * 1024 * 1024});
+    } catch (const std::invalid_argument&) {
+        rejected_8mb_native = true;
+    }
+    CHECK(rejected_8mb_native);
+
+    // Shared-bus open-bus reads preserve the big-endian byte lane.
+    N64 open_bus_console;
+    open_bus_console.bus().write32(0x00000100u, 0x12345678u);
+    CHECK(open_bus_console.bus().read32(0x05000000u) == 0x12345678u);
+    open_bus_console.bus().write8(0x00000101u, 0xABu);
+    CHECK(open_bus_console.bus().read8(0x05000001u) == 0xABu);
+
+    // RSP scalar LW/SW are byte-addressed and wrap at the 4 KiB DMEM boundary.
+    Rsp unaligned_rsp;
+    unaligned_rsp.reset();
+    unaligned_rsp.write_dmem(0x0FFFu, 0x11u);
+    unaligned_rsp.write_dmem(0x0000u, 0x22u);
+    unaligned_rsp.write_dmem(0x0001u, 0x33u);
+    unaligned_rsp.write_dmem(0x0002u, 0x44u);
+    const auto rsp_lw_unaligned = (0x23u << 26) | (1u << 21) | (2u << 16);
+    unaligned_rsp.write_imem(0, static_cast<std::uint8_t>(rsp_lw_unaligned >> 24));
+    unaligned_rsp.write_imem(1, static_cast<std::uint8_t>(rsp_lw_unaligned >> 16));
+    unaligned_rsp.write_imem(2, static_cast<std::uint8_t>(rsp_lw_unaligned >> 8));
+    unaligned_rsp.write_imem(3, static_cast<std::uint8_t>(rsp_lw_unaligned));
+    unaligned_rsp.set_reg(1, 0x0FFFu);
+    unaligned_rsp.set_pc(0);
+    unaligned_rsp.set_halted(false);
+    CHECK(unaligned_rsp.run(1) == 1u);
+    CHECK(unaligned_rsp.reg(2) == 0x11223344u);
+    const auto rsp_sw_unaligned = (0x2Bu << 26) | (1u << 21) | (2u << 16);
+    unaligned_rsp.write_imem(4, static_cast<std::uint8_t>(rsp_sw_unaligned >> 24));
+    unaligned_rsp.write_imem(5, static_cast<std::uint8_t>(rsp_sw_unaligned >> 16));
+    unaligned_rsp.write_imem(6, static_cast<std::uint8_t>(rsp_sw_unaligned >> 8));
+    unaligned_rsp.write_imem(7, static_cast<std::uint8_t>(rsp_sw_unaligned));
+    unaligned_rsp.set_reg(1, 0x0FFEu);
+    unaligned_rsp.set_pc(4);
+    unaligned_rsp.set_halted(false);
+    CHECK(unaligned_rsp.run(1) == 1u);
+    CHECK(unaligned_rsp.read_dmem(0x0FFEu) == 0x11u);
+    CHECK(unaligned_rsp.read_dmem(0x0FFFu) == 0x22u);
+    CHECK(unaligned_rsp.read_dmem(0x0000u) == 0x33u);
+    CHECK(unaligned_rsp.read_dmem(0x0001u) == 0x44u);
+
+    // VMULU saturates to the full unsigned 16-bit range, and VGE equality
+    // is false when either VCO carry/not-equal flag is set.
+    for (std::uint8_t lane = 0; lane < 8; ++lane) {
+        vector_rsp.set_vector_element(1, lane, 0x8000u);
+        vector_rsp.set_vector_element(2, lane, 0x8000u);
+    }
+    CHECK(execute_vector(0x01)); // VMULU: (-1.0 * -1.0) -> unsigned 0x8000.
+    CHECK(vector_rsp.vector_element(3, 0) == 0x8000u);
+    vector_rsp.set_vector_element(1, 0, 10u);
+    vector_rsp.set_vector_element(2, 0, 10u);
+    vector_rsp.set_reg(1, 1u);
+    const auto ctc2_vco_low = (0x12u << 26) | (6u << 21) | (1u << 16);
+    vector_rsp.write_imem(0, static_cast<std::uint8_t>(ctc2_vco_low >> 24));
+    vector_rsp.write_imem(1, static_cast<std::uint8_t>(ctc2_vco_low >> 16));
+    vector_rsp.write_imem(2, static_cast<std::uint8_t>(ctc2_vco_low >> 8));
+    vector_rsp.write_imem(3, static_cast<std::uint8_t>(ctc2_vco_low));
+    vector_rsp.set_pc(0);
+    vector_rsp.set_halted(false);
+    CHECK(vector_rsp.run(1) == 1u);
+    CHECK((vector_rsp.vco() & 1u) != 0);
+    CHECK(execute_vector(0x23)); // VGE must not select VS for equality with VCO_LO set.
+    CHECK((vector_rsp.vcc() & 1u) == 0u);
+
+    // Texture rectangle commands are 16 bytes; the second word must not be
+    // interpreted as a new opcode, or the following FullSync is lost.
+    N64 rdp_console;
+    auto& rdp_bus = rdp_console.bus();
+    rdp_bus.write64(0x00000900u, 0x2400000000000000ull);
+    rdp_bus.write64(0x00000908u, 0x0000000000000000ull);
+    rdp_bus.write64(0x00000910u, 0x2900000000000000ull);
+    rdp_bus.write32(0x0410000Cu, 1u); // Clear XBUS_DMEM and use RDRAM.
+    const auto commands_before_rect = rdp_console.dp().commands_executed();
+    rdp_bus.write32(0x04100000u, 0x00000900u);
+    rdp_bus.write32(0x04100004u, 0x00000918u);
+    CHECK(rdp_console.dp().current() == 0x918u);
+    CHECK(rdp_console.dp().commands_executed() == commands_before_rect + 2u);
+    CHECK((rdp_bus.read32(0x04300008u) & (1u << 5)) != 0);
+
+
+    // DPC_END is exclusive: an incomplete 64-bit command remains queued
+    // until the rest of its packet becomes available.
+    rdp_bus.write64(0x00000A00u, 0x0000000000000000ull); // NoOp.
+    const auto commands_before_partial = rdp_console.dp().commands_executed();
+    rdp_bus.write32(0x04100000u, 0x00000A00u);
+    rdp_bus.write32(0x04100004u, 0x00000A04u);
+    CHECK(rdp_console.dp().current() == 0xA00u);
+    CHECK(rdp_console.dp().commands_executed() == commands_before_partial);
+    rdp_bus.write32(0x04100004u, 0x00000A08u);
+    CHECK(rdp_console.dp().current() == 0xA08u);
+    CHECK(rdp_console.dp().commands_executed() == commands_before_partial + 1u);
+
+    // VR4300 unaligned loads leave their destination untouched on a TLB fault.
+    N64 unaligned_cpu_console;
+    auto& unaligned_cpu = unaligned_cpu_console.cpu();
+    auto& unaligned_bus = unaligned_cpu_console.bus();
+    unaligned_bus.write32(0x00000200u, 0x11223344u);
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000201ull);
+    unaligned_cpu.set_reg(2, 0xAABBCCDDu);
+    unaligned_bus.write32(0x00001000u, 0x88220000u); // LWL r2,0(r1).
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(2) == 0x223344DDu);
+    unaligned_cpu.reset();
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000201ull);
+    unaligned_cpu.set_reg(2, 0xAABBCCDDu);
+    unaligned_bus.write32(0x00001000u, 0x98220000u); // LWR r2,0(r1).
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(2) == 0xFFFFFFFFAABB1122ull);
+    unaligned_cpu.reset();
+    unaligned_cpu.set_reg(1, 0x00000100u); // Unmapped KUSEG address.
+    unaligned_cpu.set_reg(2, 0xCAFEBABEull);
+    unaligned_bus.write32(0x00001000u, 0x88220000u);
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.exception() == Cpu::Exception::TlbLoad);
+    CHECK(unaligned_cpu.reg(2) == 0xCAFEBABEull);
+
+    // SWL/SWR/SDL/SDR share the ordinary store path so they invalidate an
+    // overlapping LL reservation and cannot bypass cache/translation faults.
+    unaligned_cpu.reset();
+    unaligned_bus.write32(0x00000200u, 0x01020304u);
+    unaligned_cpu.set_reg(1, 0xFFFFFFFF80000200ull);
+    unaligned_cpu.set_reg(3, 0xAABBCCDDu);
+    const std::uint32_t unaligned_store_program[] = {
+        0xC0220000u, // LL r2,0(r1).
+        0xA8230001u, // SWL r3,1(r1).
+        0xE0240000u  // SC r4,0(r1): reservation was invalidated.
+    };
+    for (std::size_t i=0;i<std::size(unaligned_store_program);++i)
+        unaligned_bus.write32(0x00001000u+static_cast<std::uint32_t>(i*4u),unaligned_store_program[i]);
+    unaligned_cpu.set_pc(0xFFFFFFFF80001000ull);
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.step());
+    CHECK(unaligned_cpu.reg(4) == 0u);
+
+
+    // A synchronous exception reports once, then the CPU continues at the
+    // architectural exception vector and can return with ERET.
+    N64 exception_console;
+    auto& exception_cpu = exception_console.cpu();
+    auto& exception_bus = exception_console.bus();
+    exception_cpu.cp0().write(12, 1u); // Clear BEV; keep interrupts enabled.
+    exception_bus.write32(0x00001000u, 0x0000000Cu); // SYSCALL.
+    exception_bus.write32(0x00000180u, 0x42000018u); // ERET at general vector.
+    constexpr std::uint64_t syscall_pc = 0xFFFFFFFF80001000ull;
+    exception_cpu.set_pc(syscall_pc);
+    CHECK(exception_cpu.step());
+    CHECK(exception_cpu.exception() == Cpu::Exception::SystemCall);
+    CHECK(exception_cpu.pc() == 0xFFFFFFFF80000180ull);
+    CHECK(exception_cpu.step()); // Execute the exception handler's ERET.
+    CHECK(exception_cpu.pc() == syscall_pc);
+    CHECK(exception_cpu.exception() == Cpu::Exception::None);
+
+    std::cout << "\nPASS: " << checks << " checks completed.\n";
+#undef CHECK
+    return 0;
+}    // Context only accepts PTEBase writes; BadVPN2 is updated by BadVAddr.
     cpu.cp0().write(4, 0xFF800000u);
     cpu.cp0().set_bad_vaddr(0x12345000u);
     CHECK(cpu.cp0().read(4) == (0xFF800000u | ((0x12345000u >> 9) & 0x007FFFF0u)));
