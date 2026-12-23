@@ -257,7 +257,6 @@ bool Cpu::step() {
         };
         pc_ = canonicalize(pc_);
         next_pc_ = canonicalize(next_pc_);
-        delay_slot_pc_ = canonicalize(delay_slot_pc_);
     }
 
     const auto instruction_pc = pc_;
