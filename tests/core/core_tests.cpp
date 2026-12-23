@@ -1044,6 +1044,28 @@ int main() {
     CHECK(tag_registers.read(29) == 0u);
     CHECK(tag_registers.read(26) == 0u && tag_registers.read(27) == 0u);
 
+    // VR4300 cache geometries differ: I-cache lines are 32 bytes while
+    // D-cache lines are 16 bytes. External writes within a cached line remain
+    // invisible until invalidation; writes to the next line are fetched fresh.
+    cpu.caches().reset();
+    bus.write32(0x00010000u, 0x11223344u);
+    bus.write32(0x0001001Cu, 0x55667788u);
+    CHECK(cpu.caches().fetch32(0x00010000u) == 0x11223344u);
+    bus.write32(0x0001001Cu, 0xAABBCCDDu);
+    bus.write32(0x00010020u, 0xDEADBEEFu);
+    CHECK(cpu.caches().fetch32(0x0001001Cu) == 0x55667788u);
+    CHECK(cpu.caches().fetch32(0x00010020u) == 0xDEADBEEFu);
+
+    cpu.caches().reset();
+    bus.write32(0x00012000u, 0x01020304u);
+    bus.write32(0x0001200Cu, 0x11121314u);
+    bus.write32(0x00012010u, 0x21222324u);
+    CHECK(cpu.caches().read32(0x00012000u) == 0x01020304u);
+    bus.write32(0x0001200Cu, 0xA1A2A3A4u);
+    bus.write32(0x00012010u, 0xB1B2B3B4u);
+    CHECK(cpu.caches().read32(0x0001200Cu) == 0x11121314u);
+    CHECK(cpu.caches().read32(0x00012010u) == 0xB1B2B3B4u);
+
     // D-cache is write-back: bus memory is updated on explicit writeback
     // or dirty-line eviction, not immediately on every cached store.
     cpu.caches().reset();
