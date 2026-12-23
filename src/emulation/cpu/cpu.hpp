@@ -19,7 +19,7 @@ public:
         TlbModified, AddressErrorFetch, CoprocessorUnusable, Interrupt, FloatingPoint
     };
 
-    using ClockCallback = void (*)(void*, std::uint64_t) noexcept;
+    using ClockCallback = void (*)(void*, std::uint64_t);
     explicit Cpu(SystemBus& bus) noexcept;
     void set_clock_callback(void* context, ClockCallback callback) noexcept { clock_context_ = context; clock_callback_ = callback; }
     ~Cpu();
@@ -70,7 +70,7 @@ private:
     void* clock_context_{nullptr};
     ClockCallback clock_callback_{nullptr};
 
-    void advance_clock(std::uint64_t cycles = 1) noexcept;
+    void advance_clock(std::uint64_t cycles = 1);
 
     [[nodiscard]] bool translate(std::uint64_t address, CpuRegisters::Access access,
                                  std::uint32_t& physical, bool* cacheable = nullptr);

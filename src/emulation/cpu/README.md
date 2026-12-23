@@ -16,7 +16,7 @@ The N64's NEC VR4300 is a MIPS III-compatible 64-bit processor. Jumbo64 uses a p
 - Existing 32-bit MULT/MULTU/DIV/DIVU and 64-bit DADD/DSUB/DADDI families.
 - LL/SC and LLD/SCD with a CPU-local physical-address reservation, reservation-granule invalidation on CPU stores and writes from external bus masters (including SP DMA), exception/reset clearing, and CP0 LLAddr reporting.
 - Register and immediate trap instructions (TGE/TGEU/TLT/TLTU/TEQ/TNE and TGEI/TGEIU/TLTI/TLTIU/TEQI/TNEI).
-- Big-endian LWL/LWR/LDL/LDR and SWL/SWR/SDL/SDR merge operations. Faulting loads preserve the destination register; partial stores use the normal translation/cache/store path and invalidate overlapping LL reservations.
+- Endian-aware LWL/LWR/LDL/LDR and SWL/SWR/SDL/SDR merge operations. Faulting loads preserve the destination register; partial stores use the normal translation/cache/store path and invalidate overlapping LL reservations.
 - Separate call-stack tracking, instruction disassembly, basic-block metadata/invalidation, and host backend selection for x86-64, ARM32, ARM64, PowerPC64LE and RISC-V64.
 
 ## Important limitations

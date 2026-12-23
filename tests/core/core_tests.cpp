@@ -973,6 +973,15 @@ int main() {
     CHECK(xuseg_hit.physical_address == 0x1234u && xuseg_hit.extended_address);
     const auto xuseg_miss = extended_mmu.translate(0x0000000000003000ull, CpuRegisters::Access::Read);
     CHECK(xuseg_miss.status == CpuRegisters::Translation::Miss && xuseg_miss.extended_address);
+    extended_mmu.write(10, 0x0000000100000000ull); // xuseg pair above 4 GiB.
+    extended_mmu.write(2, 0x47u);
+    extended_mmu.write(3, 0x87u);
+    extended_mmu.tlb_write_indexed();
+    const auto xuseg_high = extended_mmu.translate(0x0000000100000234ull, CpuRegisters::Access::Read);
+    CHECK(xuseg_high.status == CpuRegisters::Translation::Success && xuseg_high.extended_address);
+    CHECK(xuseg_high.physical_address == 0x1234u);
+    const auto xuseg_high_miss = extended_mmu.translate(0x0000000200003000ull, CpuRegisters::Access::Read);
+    CHECK(xuseg_high_miss.status == CpuRegisters::Translation::Miss && xuseg_high_miss.extended_address);
 
     extended_mmu.reset();
     extended_mmu.write(12, (1ull << 6) | (1ull << 3)); // SX + Supervisor.

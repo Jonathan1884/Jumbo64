@@ -67,7 +67,7 @@ Cpu::~Cpu() {
     bus_.clear_write_observer(this);
 }
 
-void Cpu::advance_clock(std::uint64_t cycles) noexcept {
+void Cpu::advance_clock(std::uint64_t cycles) {
     if (clock_callback_) {
         clock_callback_(clock_context_, cycles);
     } else {

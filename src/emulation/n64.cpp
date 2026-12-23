@@ -19,7 +19,7 @@ N64::N64(bool attach_64dd)
         auto* console = static_cast<N64*>(context);
         console->cpu_.cp0().advance_master_ticks(elapsed);
     });
-    cpu_.set_clock_callback(this, [](void* context, std::uint64_t cycles) noexcept {
+    cpu_.set_clock_callback(this, [](void* context, std::uint64_t cycles) {
         auto* console = static_cast<N64*>(context);
         constexpr auto ticks_per_cycle = DeviceScheduler::CpuCycleTicks;
         const auto now = console->scheduler_.now();
