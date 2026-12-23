@@ -56,23 +56,26 @@ void SerialInterface::write8(std::uint32_t offset, std::uint8_t value) {
     const auto mask = 0xFFu << shift;
     auto merged = read_register(index);
     merged = (merged & ~mask) | (static_cast<std::uint32_t>(value) << shift);
-    if (lane == 3u)
-        write_register(index, merged);
+    switch (index) {
+    case 0:
+        dram_address_ = merged & 0x00FFFFF8u;
+        break;
+    case 1:
+        pif_read_address_ = merged & PhysicalAddressMask;
+        if (lane == 3u) transfer(true, pif_read_address_);
+        break;
+    case 4:
+        pif_write_address_ = merged & PhysicalAddressMask;
+        if (lane == 3u) transfer(false, pif_write_address_);
+        break;
+    default:
+        if (lane == 3u) write_register(index, merged);
+        break;
+    }
 }
 
 void SerialInterface::write_register(std::uint8_t index, std::uint32_t value) {
     switch (index) {
-    case 0:
-        dram_address_ = value & 0x00FFFFF8u;
-        break;
-    case 1:
-        pif_read_address_ = value & PhysicalAddressMask;
-        transfer(true, pif_read_address_);
-        break;
-    case 4:
-        pif_write_address_ = value & PhysicalAddressMask;
-        transfer(false, pif_write_address_);
-        break;
     case 6:
         if ((value & StatusDmaError) != 0) status_ &= ~StatusDmaError;
         if ((value & StatusInterrupt) != 0) {
