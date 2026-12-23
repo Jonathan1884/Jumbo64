@@ -160,6 +160,9 @@ bool Cpu::store(std::uint64_t address, unsigned width, std::uint64_t value) {
 }
 
 void Cpu::raise(Exception exception, std::uint64_t bad_address, bool tlb_refill) noexcept {
+    // An exception cancels any delay-slot state tentatively scheduled by the
+    // instruction decoder. The handler must always begin outside a delay slot.
+    next_is_delay_slot_ = false;
     exception_ = exception;
     reservation_valid_ = false;
     fault_pc_ = current_instruction_pc_;
