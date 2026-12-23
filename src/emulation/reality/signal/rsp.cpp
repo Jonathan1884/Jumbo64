@@ -473,10 +473,10 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         return (high & 0x8000u) != 0 ? static_cast<std::uint16_t>(0) : static_cast<std::uint16_t>(0xFFFF);
     };
 
-    // Accumulator readback uses e=8 (HI), 9 (MD), and 10 (LO).
+    // VSAR uses element encodings 0=HI, 1=MD, and 2=LO.
     if (function == 0x1Du) {
-        if (element < 8u || element > 10u) { unsupported(); return; }
-        const unsigned shift = element == 8u ? 32u : element == 9u ? 16u : 0u;
+        if (element > 2u) { unsupported(); return; }
+        const unsigned shift = element == 0u ? 32u : element == 1u ? 16u : 0u;
         for (unsigned lane = 0; lane < 8; ++lane)
             vr_[vd][lane] = static_cast<std::uint16_t>(static_cast<std::uint64_t>(accumulator_[lane]) >> shift);
         return;
@@ -553,6 +553,12 @@ void Rsp::execute_vector(std::uint32_t instruction) {
             const auto difference = sl - sr - static_cast<std::int64_t>((vco_ >> lane) & 1u);
             accumulator_[lane] = wrap48(difference);
             result = clamp_signed(difference);
+            break;
+        }
+        case 0x13: { // VABS: conditionally negate VT using the sign of VS.
+            const auto absolute = sl < 0 ? -sr : sl == 0 ? 0 : sr;
+            accumulator_[lane] = wrap48(absolute);
+            result = clamp_signed(absolute);
             break;
         }
         case 0x14: { // VADDC
@@ -648,7 +654,7 @@ void Rsp::execute_vector(std::uint32_t instruction) {
         vr_[vd][lane] = result;
     }
 
-    if (function == 0x10u || function == 0x11u ||
+    if (function == 0x10u || function == 0x11u || function == 0x13u ||
         (function >= 0x20u && function <= 0x23u)) {
         vcc_ = function >= 0x20u ? static_cast<std::uint16_t>(new_vcc & 0x00FFu) : 0u;
         vco_ = 0;
