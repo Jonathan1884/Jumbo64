@@ -104,7 +104,7 @@ void CpuRegisters::write(std::uint8_t index, std::uint64_t value) noexcept {
     case 14: cp0_[14] = value; break;
     case 28: cp0_[28] = static_cast<std::uint32_t>(value) & 0x0FFFFFC0u; break; // TagLo
     case 5: cp0_[5] = value & 0x01FFE000ull; break;
-    case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 7ull); break;
+    case 2: case 3: cp0_[index] = (value & EntryLoPfnMask) | (value & 0x3Full); break; // PFN + CCA + D/V/G.
     case 4: // Context: PTEBase is writable; BadVPN2 is hardware-owned.
         cp0_[4] = (value & 0xFF800000ull) | (cp0_[4] & 0x007FFFF0ull);
         break;

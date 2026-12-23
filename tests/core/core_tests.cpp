@@ -960,6 +960,9 @@ int main() {
     // the TLB and distinguish XTLB refill misses from 32-bit TLB misses.
     CpuRegisters extended_mmu;
     extended_mmu.reset();
+    extended_mmu.write(2, 0x57u);
+    CHECK(extended_mmu.read(2) == 0x57u); // EntryLo retains the CCA field.
+    extended_mmu.reset();
     extended_mmu.write(12, (1ull << 5) | (2ull << 3)); // UX + User.
     extended_mmu.write(10, 0u);
     extended_mmu.write(2, 0x47u); // PA 0x1000, G/V/D.
@@ -1017,6 +1020,7 @@ int main() {
     cpu.cp0().write(2, 0x57u);
     cpu.cp0().write(3, 0x97u);
     cpu.cp0().tlb_write_indexed();
+    CHECK(!cpu.cp0().translate(0x0000000000001000ull, CpuRegisters::Access::Read).cacheable);
     cpu.cp0().write(12, (2ull << 3) | (1ull << 25)); // User + RE, native BE.
     bus.write32(0x00001000u, 0x8C220000u); // Big-endian instruction fetch.
     bus.write32(0x00001004u, 0x90230000u); // LBU r3,0(r1).
