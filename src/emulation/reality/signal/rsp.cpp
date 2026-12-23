@@ -192,13 +192,26 @@ void Rsp::execute(std::uint32_t instruction, std::uint16_t instruction_pc) {
         default: unsupported(); break;
         }
         break;
-    case 0x01:
-        if (rt == 0u && signed32(a) < 0)
-            next_pc_ = static_cast<std::uint16_t>((instruction_pc + 4u + static_cast<std::int32_t>(imm) * 4) & 0x0FFFu);
-        else if (rt == 1u && signed32(a) >= 0)
-            next_pc_ = static_cast<std::uint16_t>((instruction_pc + 4u + static_cast<std::int32_t>(imm) * 4) & 0x0FFFu);
-        else if (rt != 0u && rt != 1u) unsupported();
+    case 0x01: {
+        bool take = false;
+        bool link = false;
+        if (rt == 0u || rt == 16u) {
+            take = signed32(a) < 0; // BLTZ / BLTZAL.
+            link = rt == 16u;
+        } else if (rt == 1u || rt == 17u) {
+            take = signed32(a) >= 0; // BGEZ / BGEZAL.
+            link = rt == 17u;
+        } else {
+            unsupported();
+            break;
+        }
+        if (take) {
+            if (link) set_reg(31, (instruction_pc + 8u) & 0x0FFFu);
+            next_pc_ = static_cast<std::uint16_t>(
+                (instruction_pc + 4u + static_cast<std::int32_t>(imm) * 4) & 0x0FFFu);
+        }
         break;
+    }
     case 0x02: case 0x03: {
         if (op == 0x03) set_reg(31, (instruction_pc + 8u) & 0x0FFFu);
         next_pc_ = static_cast<std::uint16_t>(((instruction_pc + 4u) & 0xF0000000u) |
