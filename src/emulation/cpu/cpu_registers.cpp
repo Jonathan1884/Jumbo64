@@ -113,7 +113,12 @@ CpuRegisters::Result CpuRegisters::translate(std::uint64_t address, Access acces
         const auto segment = low >> 29;
         // User mode can access only kuseg. Supervisor mode can also access
         // ksseg/kseg2, while kseg0/kseg1/kseg3 remain kernel-only.
-        const auto ksu = (cp0_[12] >> 3) & 3u;
+        // EXL/ERL force kernel privilege regardless of the saved KSU bits;
+        // otherwise an exception from user mode could not fetch its handler.
+        const bool exception_level = (cp0_[12] & ((1ull << 1) | (1ull << 2))) != 0;
+        const auto ksu = exception_level ? 0u : static_cast<unsigned>((cp0_[12] >> 3) & 3u);
+        if (ksu == 3u)
+            return {Translation::AddressError, 0}; // Reserved KSU encoding.
         if (ksu == 1u && segment >= 4u)
             return {Translation::AddressError, 0};
         if (ksu == 2u && (segment == 4u || segment == 5u || segment == 7u))
