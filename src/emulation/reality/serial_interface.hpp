@@ -39,7 +39,6 @@ private:
     std::uint32_t pif_read_address_{PifRamAddress};
     std::uint32_t pif_write_address_{PifRamAddress};
     std::uint32_t status_{0};
-    std::uint32_t write_latches_[8]{};
 
     [[nodiscard]] std::uint32_t read_register(std::uint8_t index) const noexcept;
     void write_register(std::uint8_t index, std::uint32_t value);
