@@ -193,6 +193,15 @@ int main() {
     CHECK(execute_vector(0x07)); // VMUDH: signed product shifted into ACC[47:16].
     CHECK(vector_rsp.vector_element(3, 0) == 2u);
 
+
+    // VMOV uses the element field as a source lane and VS as the destination lane.
+    vector_rsp.set_vector_element(2, 5, 0xABCDu);
+    vector_rsp.set_vector_element(4, 3, 0x1234u);
+    CHECK(execute_vector(0x33, 5, 2, 3, 4)); // VMOV v4[3],v2[5].
+    CHECK(vector_rsp.vector_element(4, 3) == 0xABCDu);
+    CHECK(vector_rsp.vector_element(4, 2) == 0x1234u);
+    CHECK(execute_vector(0x37)); // VNOP.
+
     // VLT/VEQ/VNE/VGE select VS or VT and update only VCC_LO.
     const std::uint16_t left_values[8] = {1u, 5u, 7u, 9u, 0xFFFFu, 0u, 10u, 4u};
     const std::uint16_t right_values[8] = {2u, 5u, 6u, 9u, 1u, 1u, 9u, 5u};
