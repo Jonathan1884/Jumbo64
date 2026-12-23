@@ -462,6 +462,9 @@ void Cpu::execute(std::uint32_t instruction, std::uint64_t instruction_pc) {
     case 0x12: // COP2 is not implemented by the VR4300.
         raise(Exception::CoprocessorUnusable, 0, false, 2);
         break;
+    case 0x13: // COP3 is not implemented by the VR4300.
+        raise(Exception::CoprocessorUnusable, 0, false, 3);
+        break;
     case 0x11: { // COP1: VR4300 floating-point unit
         if ((cp0_.status() & (1ull << 29)) == 0) { raise(Exception::CoprocessorUnusable); break; }
         const bool fr = (cp0_.status() & (1ull << 26)) != 0;
